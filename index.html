@@ -399,6 +399,9 @@ tbody tr:hover td{background:#f8faff;}
 main>.view.on{animation:viewIn .3s ease both;}
 @keyframes viewIn{from{opacity:0}to{opacity:1}}
 .gd-reel{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-bottom:14px;}
+.gd-video video{width:100%;aspect-ratio:16/9;border-radius:12px;background:#111;display:block;margin-bottom:10px;}
+.gd-video h3{margin:0 0 4px;}
+
 .gd-reel video{width:260px;max-width:100%;aspect-ratio:1;border-radius:14px;background:#0d1630;box-shadow:var(--sh2);object-fit:cover;}
 .gd-reel>div{flex:1 1 220px;}
 .gd-reel h3{font-size:1rem;color:var(--p);margin-bottom:4px;}
@@ -2303,10 +2306,13 @@ function renderGuide(){
   const offline=sec('offline','Working without internet',`
     <p>Keep selling when the internet drops. Sales are saved on the device — the red <b>Offline</b> badge shows you are offline and the yellow <b>pending sync</b> badge shows how many sales are waiting. They upload automatically when the connection returns; tap the yellow badge to sync straight away.</p>
     <p class="hint">Sign in once while online on each device first, so the product list is saved for offline use.</p>`);
+  // The narrated video guide for this user, at the top of the page (made from these written steps).
+  const who=role==='admin'?'admin':'cashier';
+  const vLen={admin:'about 5 minutes',cashier:'about 2 minutes'}[who];
+  const guideVideo=`<div class="card gd-video"><video controls playsinline preload="none" poster="assets/guides/shop-${who}.jpg" aria-label="Video guide: how to use NYANSATEK Elite POS"><source src="assets/guides/shop-${who}.mp4" type="video/mp4"></video>
+    <h3>Watch: how to use NYANSATEK Elite POS</h3><p class="hint" style="margin:0">A narrated walkthrough of the steps below, ${vLen}. Turn your sound on.</p></div>`;
   if(role!=='admin'){
-    el.innerHTML=`<div class="card gd-intro"><h2>How to use</h2><p class="hint">Everything you need to sell at the till. Tap a heading to open it.</p></div>
-     <div class="card gd-reel"><video muted loop playsinline autoplay preload="metadata" poster="assets/pos-reel.jpg" aria-label="A 20-second tour of the app"><source src="assets/pos-reel.mp4" type="video/mp4"></video>
-    <div><h3>A 20-second tour</h3><p class="hint" style="margin:0">Selling with cash or MoMo, low-stock alerts, daily sales and profit, and a login for every cashier.</p></div></div>
+    el.innerHTML=`${guideVideo}<div class="card gd-intro"><h2>How to use</h2><p class="hint">Everything you need to sell at the till. Tap a heading to open it.</p></div>
       ${sec('signin','Signing in',`<p>Sign in with the <b>Staff Username</b> and password your manager created for you — not the business name.</p>`)}
       ${sale(true)}
       ${sec('credit-c','Selling on credit',`${ol([
@@ -2337,14 +2343,12 @@ function renderGuide(){
     ['Billing',"swV('bv')",'Your NYANSATEK subscription: plan, renewal date, renew or upgrade.'],
     ['Settings',"swV('stv')",'Upload your business logo for receipts, credit invoices and statements, and request your own SMS sender name.']
   ];
-  el.innerHTML=`
+  el.innerHTML=`${guideVideo}
   <div class="card gd-intro">
     <h2>How to use NYANSATEK Elite POS</h2>
     <p class="hint">Everything you need to set up your shop and run it day to day. Tap a heading to open it; the buttons take you straight to the right screen.</p>
     <div class="gd-jump">${[['setup','Setting up'],['screens','What each screen does'],['products','Products & stock'],['cashiers','Cashiers'],['sale','Making a sale'],['credit','Credit sales'],['supply','Receiving supply'],['suppliers','Suppliers'],['returns','Returns'],['reports','Reports & profit'],['offline','Offline'],['daily','Daily routine']].map(([k,l])=>`<a href="#gd-${k}" onclick="document.getElementById('gd-${k}').open=true">${l}</a>`).join('')}</div>
   </div>
-  <div class="card gd-reel"><video muted loop playsinline autoplay preload="metadata" poster="assets/pos-reel.jpg" aria-label="A 20-second tour of the app"><source src="assets/pos-reel.mp4" type="video/mp4"></video>
-    <div><h3>A 20-second tour</h3><p class="hint" style="margin:0">Selling with cash or MoMo, low-stock alerts, daily sales and profit, and a login for every cashier.</p></div></div>
   ${sec('setup','Setting up your shop (do these in order)',`
     ${ol([
       `Upload your business logo in Settings so it prints on every receipt. ${btn("swV('stv')")}`,
