@@ -2829,17 +2829,17 @@ document.getElementById('psch').addEventListener('input',()=>renderPG());
   const cv=document.getElementById('cv'),ps=document.getElementById('psch'),bc=document.getElementById('bci');
   const phone=()=>window.matchMedia('(max-width:860px)').matches;
   let focused=false;
-  const sync=()=>cv.classList.toggle('searching',phone()&&(focused||ps.value.trim()!==''));
-  [ps,bc].forEach(el=>{
-    el.addEventListener('focus',()=>{focused=true;sync();});
-    el.addEventListener('blur',()=>{focused=false;setTimeout(sync,150);});
-  });
+  // Fold only while typing in product search (keyboard open). Tapping a product or scanning a
+  // barcode brings the full cart and checkout buttons straight back.
+  const sync=()=>cv.classList.toggle('searching',phone()&&focused);
+  ps.addEventListener('focus',()=>{focused=true;sync();});
+  ps.addEventListener('blur',()=>{focused=false;setTimeout(sync,150);});
   ps.addEventListener('input',()=>{sync();const pp=cv.querySelector('.pp');if(pp)pp.scrollTop=0;});
   window.addEventListener('resize',sync);
   // Tapping the folded cart bar ends the search view and opens the cart.
   cv.querySelector('.ch').addEventListener('click',e=>{
     if(!cv.classList.contains('searching')||e.target.closest('button'))return;
-    ps.value='';ps.blur();bc.blur();focused=false;renderPG();sync();
+    ps.blur();focused=false;sync();
     cv.scrollTop=0;
   });
   // From the open cart, one tap goes back to the search box (phones only).

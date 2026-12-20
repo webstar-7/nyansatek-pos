@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nyansatek-pos-v15'; // bumped: phone cart has a Search button back to the search box
+const CACHE_NAME = 'nyansatek-pos-v16'; // bumped: phone cart folds only while typing a search
 const APP_SHELL = [
   './',              // the actual page, whatever it's served as (index.html) — was './pos.html', which doesn't exist and broke install entirely
   './manifest.json',
