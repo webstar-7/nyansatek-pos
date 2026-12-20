@@ -161,6 +161,7 @@ main{flex:1;overflow:hidden;}
   #cv.searching .plv,#cv.searching .cl,#cv.searching .ck{display:none!important;}
   #cv.searching .ch{cursor:pointer;}
   #cv.searching .ch-tot{display:inline;}
+  #cv:not(.searching) .ch-srch{display:inline-flex;}
   #cv.searching .ch-tot::after{content:' \00b7  tap to open';font-weight:500;color:var(--g);font-size:.72rem;}
 
   /* Any ad-hoc two/three-column grid laid out inline (cashier management,
@@ -401,6 +402,7 @@ nav button.on{box-shadow:0 6px 18px rgba(209,160,58,.30);}
 .srow input:focus{box-shadow:0 0 0 4px rgba(209,160,58,.16);}
 .cb{transition:all .15s;}
 .cp{box-shadow:-8px 0 24px rgba(16,24,40,.04);}
+.ch-srch{display:none;}
 .ch-tot{display:none;margin-left:8px;font-weight:700;color:var(--p);font-size:.85rem;}
 .fg input:focus,.fg select:focus,.fg textarea:focus{outline:none;box-shadow:0 0 0 4px rgba(209,160,58,.16);}
 th{text-transform:uppercase;letter-spacing:.05em;font-size:.67rem;}
@@ -642,6 +644,7 @@ main>.view.on{animation:viewIn .3s ease both;}
       <div class="cp">
         <div class="ch">&#128722; Cart <span class="cbdg" id="cbdg">0</span><span class="ch-tot" id="chtot"></span>
           <div style="margin-left:auto;display:flex;gap:6px;">
+            <button class="rb-btn ch-srch" onclick="cartBackToSearch()">&#128269; Search</button>
             <button class="rb-btn" onclick="clearCart()">&#128465; Clear</button>
             <button class="rb-btn" onclick="openRecentBillings()">&#128338; Recent</button>
           </div>
@@ -2837,8 +2840,10 @@ document.getElementById('psch').addEventListener('input',()=>renderPG());
   cv.querySelector('.ch').addEventListener('click',e=>{
     if(!cv.classList.contains('searching')||e.target.closest('button'))return;
     ps.value='';ps.blur();bc.blur();focused=false;renderPG();sync();
-    cv.querySelector('.cp').scrollIntoView({behavior:'smooth',block:'start'});
+    cv.scrollTop=0;
   });
+  // From the open cart, one tap goes back to the search box (phones only).
+  window.cartBackToSearch=()=>{cv.scrollTop=0;const pp=cv.querySelector('.pp');if(pp)pp.scrollTop=0;ps.focus();ps.select();};
   const g=document.getElementById('gtot'),t=document.getElementById('chtot');
   const mirror=()=>{t.textContent=g.textContent;};
   new MutationObserver(mirror).observe(g,{childList:true,characterData:true,subtree:true});mirror();
