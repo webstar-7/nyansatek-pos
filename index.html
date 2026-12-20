@@ -148,12 +148,20 @@ main{flex:1;overflow:hidden;}
 
   #cv.on{display:flex;flex-direction:column;}
   .pp{flex:1;min-height:0;}
-  .srow{grid-template-columns:1fr;}
+  .srow{grid-template-columns:1fr;position:sticky;top:-12px;z-index:3;background:var(--bg,#f4f6fb);padding:12px 0 4px;margin-top:-12px;}
   .pg{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));}
-  .cp{border-left:none;border-top:3px solid var(--b);flex:none;max-height:56vh;overflow-y:auto;}
+  .cp{border-left:none;border-top:3px solid var(--b);flex:none;height:auto;max-height:56vh;overflow-y:auto;}
+  #cv .pp{min-height:150px;}
   .ch{position:sticky;top:0;background:#fff;z-index:2;}
   .cl{flex:none;overflow-y:visible;}
   .ck{position:static;}
+  /* While searching on a phone the cart folds to a one-line bar (items + total) so the results
+     aren't hidden behind it, especially with the keyboard open. Tap the bar to open the cart. */
+  #cv.searching .cp{max-height:none;overflow:visible;}
+  #cv.searching .plv,#cv.searching .cl,#cv.searching .ck{display:none!important;}
+  #cv.searching .ch{cursor:pointer;}
+  #cv.searching .ch-tot{display:inline;}
+  #cv.searching .ch-tot::after{content:' \00b7  tap to open';font-weight:500;color:var(--g);font-size:.72rem;}
 
   /* Any ad-hoc two/three-column grid laid out inline (cashier management,
      settings panels, the overview summary, etc.) stacks to one column on
@@ -393,6 +401,7 @@ nav button.on{box-shadow:0 6px 18px rgba(209,160,58,.30);}
 .srow input:focus{box-shadow:0 0 0 4px rgba(209,160,58,.16);}
 .cb{transition:all .15s;}
 .cp{box-shadow:-8px 0 24px rgba(16,24,40,.04);}
+.ch-tot{display:none;margin-left:8px;font-weight:700;color:var(--p);font-size:.85rem;}
 .fg input:focus,.fg select:focus,.fg textarea:focus{outline:none;box-shadow:0 0 0 4px rgba(209,160,58,.16);}
 th{text-transform:uppercase;letter-spacing:.05em;font-size:.67rem;}
 tbody tr:hover td{background:#f8faff;}
@@ -631,7 +640,7 @@ main>.view.on{animation:viewIn .3s ease both;}
         <div id="pg2" class="pg"></div>
       </div>
       <div class="cp">
-        <div class="ch">&#128722; Cart <span class="cbdg" id="cbdg">0</span>
+        <div class="ch">&#128722; Cart <span class="cbdg" id="cbdg">0</span><span class="ch-tot" id="chtot"></span>
           <div style="margin-left:auto;display:flex;gap:6px;">
             <button class="rb-btn" onclick="clearCart()">&#128465; Clear</button>
             <button class="rb-btn" onclick="openRecentBillings()">&#128338; Recent</button>
@@ -2813,6 +2822,27 @@ function renderPG(){
 }
 
 document.getElementById('psch').addEventListener('input',()=>renderPG());
+(function(){
+  const cv=document.getElementById('cv'),ps=document.getElementById('psch'),bc=document.getElementById('bci');
+  const phone=()=>window.matchMedia('(max-width:860px)').matches;
+  let focused=false;
+  const sync=()=>cv.classList.toggle('searching',phone()&&(focused||ps.value.trim()!==''));
+  [ps,bc].forEach(el=>{
+    el.addEventListener('focus',()=>{focused=true;sync();});
+    el.addEventListener('blur',()=>{focused=false;setTimeout(sync,150);});
+  });
+  ps.addEventListener('input',()=>{sync();const pp=cv.querySelector('.pp');if(pp)pp.scrollTop=0;});
+  window.addEventListener('resize',sync);
+  // Tapping the folded cart bar ends the search view and opens the cart.
+  cv.querySelector('.ch').addEventListener('click',e=>{
+    if(!cv.classList.contains('searching')||e.target.closest('button'))return;
+    ps.value='';ps.blur();bc.blur();focused=false;renderPG();sync();
+    cv.querySelector('.cp').scrollIntoView({behavior:'smooth',block:'start'});
+  });
+  const g=document.getElementById('gtot'),t=document.getElementById('chtot');
+  const mirror=()=>{t.textContent=g.textContent;};
+  new MutationObserver(mirror).observe(g,{childList:true,characterData:true,subtree:true});mirror();
+})();
 document.getElementById('bci').addEventListener('keypress',e=>{
   if(e.key==='Enter'){const c=e.target.value.trim();if(c){addByBarcode(c);e.target.value='';}}
 });
