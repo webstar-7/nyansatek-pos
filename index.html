@@ -273,6 +273,12 @@ footer strong{color:var(--a);}
 /* LOGO */
 .side .foot img.biz-logo{width:34px;height:34px;object-fit:contain;background:#fff;border-radius:8px;padding:2px;flex:none;}
 .side .foot{gap:8px;}
+/* Today's sales, on phones only: sits in the top bar between the business name and Log Out. */
+.ftoday{display:none!important;}
+@media(max-width:860px){
+  .ftoday:not([style*="none"]){display:block!important;margin-left:auto;background:rgba(209,160,58,.18);border:1px solid var(--a);border-radius:999px;padding:3px 12px;font-size:.68rem;color:rgba(255,255,255,.8);text-align:center;line-height:1.2;}
+  .ftoday strong{display:block;color:#f3c867;font-size:.86rem;}
+}
 .side .foot>div{flex:1;min-width:0;}
 .logo-card{max-width:720px;margin-bottom:14px;}
 .logo-row{display:flex;gap:18px;align-items:center;flex-wrap:wrap;}
@@ -608,7 +614,7 @@ main>.view.on{animation:viewIn .3s ease both;}
   <div class="side">
     <div class="brand"><div class="mono"><svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="64" rx="14" fill="#152238"/><g fill="none" stroke="#D9A833" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round"><path d="M 32 32 C 32 21, 24 15, 18 20 C 12 25, 15 34, 24 34 C 29 34, 32 31, 32 32 C 32 40, 40 47, 46 43"/><path d="M 32 32 C 32 21, 40 15, 46 20 C 52 25, 49 34, 40 34 C 36.4 34, 33.6 32.6, 32.4 30.8 M 30.2 33.6 C 27 39, 20 45, 18 43"/></g></svg></div><div><b>NYANSATEK</b><small>Elite POS</small></div></div>
     <nav id="nav" class="nav"></nav>
-    <div class="foot"><div><b id="hbiz">—</b><span>Business</span></div><button type="button" onclick="handleLogout()">Log Out</button></div>
+    <div class="foot"><div><b id="hbiz">—</b><span>Business</span></div><div class="ftoday" id="ftoday" style="display:none;">Today<strong id="ftsal">GH&#8373;0.00</strong></div><button type="button" onclick="handleLogout()">Log Out</button></div>
   </div>
   <div class="main">
   <div class="top">
@@ -2849,6 +2855,11 @@ document.getElementById('psch').addEventListener('input',()=>renderPG());
   cv.querySelector('.ch').addEventListener('click',e=>{
     if(isOpen()||e.target.closest('button'))return;openCart();
   });
+  // Mirror today's sales (and whether it's shown) into the phone top bar.
+  const sb=document.getElementById('sb'),ts=document.getElementById('tsal'),ft=document.getElementById('ftoday'),fs=document.getElementById('ftsal');
+  const mt=()=>{fs.textContent=ts.textContent;ft.style.display=sb.style.display==='none'?'none':'block';};
+  new MutationObserver(mt).observe(ts,{childList:true,characterData:true,subtree:true});
+  new MutationObserver(mt).observe(sb,{attributes:true,attributeFilter:['style']});mt();
   window.cartBackToSearch=()=>{closeCart();setTimeout(()=>{const pp=cv.querySelector('.pp');if(pp)pp.scrollTop=0;ps.focus();ps.select();},60);};
   const g=document.getElementById('gtot'),t=document.getElementById('chtot'),bd=document.getElementById('cbdg');
   const mirror=()=>{t.textContent=g.textContent;};
