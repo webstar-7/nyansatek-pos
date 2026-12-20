@@ -141,7 +141,7 @@ main{flex:1;overflow:hidden;}
   .side{position:static;height:auto;width:auto;flex-direction:column;padding:10px;}
   .brand{font-size:.82rem;padding-bottom:8px;}
   .side .foot{margin-top:10px;padding-top:10px;}
-  .sbadge{display:none;} /* today's running total — not worth the space here; still visible in SME Ledger */
+  .sbadge{display:none!important;} /* today's running total — not worth the space here; still visible in SME Ledger */
   .top{flex-wrap:wrap;width:100%;justify-content:flex-start;gap:6px;padding:10px 12px;}
   .nav{flex-direction:row;overflow-x:auto;gap:4px;padding-bottom:2px;}
   nav button{padding:6px 9px;font-size:.72rem;white-space:nowrap;}
@@ -150,20 +150,21 @@ main{flex:1;overflow:hidden;}
   .pp{flex:1;min-height:0;}
   .srow{grid-template-columns:1fr;position:sticky;top:-12px;z-index:3;background:var(--bg,#f4f6fb);padding:12px 0 4px;margin-top:-12px;}
   .pg{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));}
-  .cp{border-left:none;border-top:3px solid var(--b);flex:none;height:auto;max-height:56vh;overflow-y:auto;}
-  #cv .pp{min-height:150px;}
+  .cp{border-left:none;border-top:3px solid var(--b);flex:none;height:auto;max-height:none;overflow:visible;}
   .ch{position:sticky;top:0;background:#fff;z-index:2;}
   .cl{flex:none;overflow-y:visible;}
   .ck{position:static;}
-  /* While searching on a phone the cart folds to a one-line bar (items + total) so the results
-     aren't hidden behind it, especially with the keyboard open. Tap the bar to open the cart. */
-  #cv.searching .cp{max-height:none;overflow:visible;}
-  #cv.searching .plv,#cv.searching .cl,#cv.searching .ck{display:none!important;}
-  #cv.searching .ch{cursor:pointer;}
-  #cv.searching .ch-tot{display:inline;}
-  #cv:not(.searching) .ch-srch{display:inline-flex;}
-  #cv.searching .ch-tot::after{content:' \00b7  tap to open';font-weight:500;color:var(--g);font-size:.72rem;}
-
+  /* Phone till: products fill the screen; the cart is a bar at the bottom (items, total, Checkout)
+     that opens full screen. "Products" in the open cart goes back to searching. */
+  #cv:not(.cart-open) .plv,#cv:not(.cart-open) .cl,#cv:not(.cart-open) .ck,
+  #cv:not(.cart-open) .ch .rb-btn{display:none!important;}
+  #cv:not(.cart-open) .cp{box-shadow:0 -6px 18px rgba(16,24,40,.12);}
+  #cv:not(.cart-open) .ch{cursor:pointer;padding:12px 14px;}
+  #cv:not(.cart-open) .ch-tot{display:inline;}
+  #cv:not(.cart-open) .ch-go{display:inline-flex;}
+  #cv.cart-open .cp{position:fixed;inset:0;z-index:300;overflow-y:auto;background:#fff;border-top:0;}
+  #cv.cart-open .ch-srch{display:inline-flex;margin-left:0;font-weight:600;color:var(--p);border-color:var(--p);}
+  
   /* Any ad-hoc two/three-column grid laid out inline (cashier management,
      settings panels, the overview summary, etc.) stacks to one column on
      phones instead of squeezing every column into a sliver. */
@@ -403,6 +404,7 @@ nav button.on{box-shadow:0 6px 18px rgba(209,160,58,.30);}
 .cb{transition:all .15s;}
 .cp{box-shadow:-8px 0 24px rgba(16,24,40,.04);}
 .ch-srch{display:none;}
+.ch-go{display:none;margin-left:auto;background:var(--p);color:#fff;border-radius:999px;padding:6px 14px;font-weight:700;font-size:.8rem;align-items:center;}
 .ch-tot{display:none;margin-left:8px;font-weight:700;color:var(--p);font-size:.85rem;}
 .fg input:focus,.fg select:focus,.fg textarea:focus{outline:none;box-shadow:0 0 0 4px rgba(209,160,58,.16);}
 th{text-transform:uppercase;letter-spacing:.05em;font-size:.67rem;}
@@ -642,9 +644,9 @@ main>.view.on{animation:viewIn .3s ease both;}
         <div id="pg2" class="pg"></div>
       </div>
       <div class="cp">
-        <div class="ch">&#128722; Cart <span class="cbdg" id="cbdg">0</span><span class="ch-tot" id="chtot"></span>
+        <div class="ch">&#128722; Cart <span class="cbdg" id="cbdg">0</span><span class="ch-tot" id="chtot"></span><span class="ch-go">Checkout &#8250;</span>
           <div style="margin-left:auto;display:flex;gap:6px;">
-            <button class="rb-btn ch-srch" onclick="cartBackToSearch()">&#128269; Search</button>
+            <button class="rb-btn ch-srch" onclick="cartBackToSearch()">&#8249; Products</button>
             <button class="rb-btn" onclick="clearCart()">&#128465; Clear</button>
             <button class="rb-btn" onclick="openRecentBillings()">&#128338; Recent</button>
           </div>
@@ -2826,27 +2828,33 @@ function renderPG(){
 
 document.getElementById('psch').addEventListener('input',()=>renderPG());
 (function(){
-  const cv=document.getElementById('cv'),ps=document.getElementById('psch'),bc=document.getElementById('bci');
+  // Phone till: the cart is a bottom bar that opens full screen (see CSS). Android's back
+  // button closes the open cart instead of leaving the app.
+  const cv=document.getElementById('cv'),ps=document.getElementById('psch');
   const phone=()=>window.matchMedia('(max-width:860px)').matches;
-  let focused=false;
-  // Fold only while typing in product search (keyboard open). Tapping a product or scanning a
-  // barcode brings the full cart and checkout buttons straight back.
-  const sync=()=>cv.classList.toggle('searching',phone()&&focused);
-  ps.addEventListener('focus',()=>{focused=true;sync();});
-  ps.addEventListener('blur',()=>{focused=false;setTimeout(sync,150);});
-  ps.addEventListener('input',()=>{sync();const pp=cv.querySelector('.pp');if(pp)pp.scrollTop=0;});
-  window.addEventListener('resize',sync);
-  // Tapping the folded cart bar ends the search view and opens the cart.
+  const isOpen=()=>cv.classList.contains('cart-open');
+  function openCart(){
+    if(!phone()||isOpen())return;
+    cv.classList.add('cart-open');document.activeElement&&document.activeElement.blur&&document.activeElement.blur();
+    cv.querySelector('.cp').scrollTop=0;
+    try{history.pushState({posCart:1},'');}catch(e){}
+  }
+  function closeCart(fromPop){
+    if(!isOpen())return;
+    cv.classList.remove('cart-open');
+    if(!fromPop&&history.state&&history.state.posCart){try{history.back();}catch(e){}}
+  }
+  window.addEventListener('popstate',()=>closeCart(true));
+  window.addEventListener('resize',()=>{if(!phone())closeCart();});
   cv.querySelector('.ch').addEventListener('click',e=>{
-    if(!cv.classList.contains('searching')||e.target.closest('button'))return;
-    ps.blur();focused=false;sync();
-    cv.scrollTop=0;
+    if(isOpen()||e.target.closest('button'))return;openCart();
   });
-  // From the open cart, one tap goes back to the search box (phones only).
-  window.cartBackToSearch=()=>{cv.scrollTop=0;const pp=cv.querySelector('.pp');if(pp)pp.scrollTop=0;ps.focus();ps.select();};
-  const g=document.getElementById('gtot'),t=document.getElementById('chtot');
+  window.cartBackToSearch=()=>{closeCart();setTimeout(()=>{const pp=cv.querySelector('.pp');if(pp)pp.scrollTop=0;ps.focus();ps.select();},60);};
+  const g=document.getElementById('gtot'),t=document.getElementById('chtot'),bd=document.getElementById('cbdg');
   const mirror=()=>{t.textContent=g.textContent;};
   new MutationObserver(mirror).observe(g,{childList:true,characterData:true,subtree:true});mirror();
+  // Sale completed or cart cleared: back to products, ready for the next customer.
+  new MutationObserver(()=>{if(bd.textContent.trim()==='0')closeCart();}).observe(bd,{childList:true,characterData:true,subtree:true});
 })();
 document.getElementById('bci').addEventListener('keypress',e=>{
   if(e.key==='Enter'){const c=e.target.value.trim();if(c){addByBarcode(c);e.target.value='';}}
