@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nyansatek-pos-v12'; // bumped: Back to shop button on order tracking (navigation is network-first, see below)
+const CACHE_NAME = 'nyansatek-pos-v13'; // bumped: expired sign-in now asks to sign in again (queued sales kept)
 const APP_SHELL = [
   './',              // the actual page, whatever it's served as (index.html) — was './pos.html', which doesn't exist and broke install entirely
   './manifest.json',

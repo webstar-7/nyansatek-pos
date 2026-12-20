@@ -1211,7 +1211,45 @@ main>.view.on{animation:viewIn .3s ease both;}
 </div>
 
 <script>
-const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+// A sign-in that has expired and can't be renewed (e.g. the device was offline for hours, or the
+// same login was renewed on another device) makes every request come back 401. Without this the app
+// showed empty figures and queued sales failed quietly. On a 401 we try one renewal; if that fails,
+// the person is told and asked to sign in again. Queued sales stay on the device and upload after.
+let authExpiredShown=false,authCheckBusy=false;
+async function posFetch(input,init){
+  const r=await fetch(input,init);
+  try{
+    const u=String((input&&input.url)||input||'');
+    if(r.status===401&&/\/(rest|functions)\/v1\//.test(u)&&!authExpiredShown&&!authCheckBusy){
+      authCheckBusy=true;
+      setTimeout(async()=>{
+        try{const{data,error}=await sb.auth.refreshSession();if(error||!data?.session)await authExpired();}
+        catch(e){await authExpired();}
+        finally{authCheckBusy=false;}
+      },0);
+    }
+  }catch(e){}
+  return r;
+}
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{global:{fetch:posFetch}});
+async function authExpired(){
+  if(authExpiredShown||!sess)return;
+  authExpiredShown=true;
+  let n=0;try{n=await queuedSaleCount();}catch(e){}
+  const ov=document.createElement('div');
+  ov.style.cssText='position:fixed;inset:0;background:rgba(10,20,40,.6);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px;';
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:420px;width:100%;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.35);font-family:inherit;">'+
+    '<h3 style="margin:0 0 8px;color:#1a2a52;">Please sign in again</h3>'+
+    '<p style="margin:0 0 10px;line-height:1.5;">Your sign-in on this device has expired, so the app can\'t load or save anything right now.</p>'+
+    (n?'<p style="margin:0 0 10px;line-height:1.5;padding:10px;background:#fff7e6;border:1px solid #f0c36d;border-radius:8px;"><b>'+n+' sale'+(n>1?'s are':' is')+' waiting on this device.</b> Nothing is lost: they will be sent as soon as you sign in.</p>':'')+
+    '<button id="ax-go" style="width:100%;padding:14px;border:0;border-radius:10px;background:#d4a03a;color:#1a2a52;font-weight:700;font-size:1rem;cursor:pointer;">Sign in again</button></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('#ax-go').onclick=async()=>{
+    try{await sb.auth.signOut({scope:'local'});}catch(e){}
+    try{localStorage.removeItem(OFFLINE_SESSION_KEY);}catch(e){}
+    sess=null;prof=null;inv=[];cart=[];authExpiredShown=false;ov.remove();scr('l');
+  };
+}
 const CE={'Produce':'🥦','Dairy':'🥛','Bakery':'🍞','Meat':'🥩','Beverages':'🧃','Snacks':'🍪',
   'Household':'🧹','Personal Care':'🧴','Hardware':'🔧','Electronics':'🔌','Clothing':'👕','General':'📦'};
 const GHC='GH\u20B5';
