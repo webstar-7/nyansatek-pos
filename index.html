@@ -1272,14 +1272,34 @@ async function authExpired(){
 }
 const CE={'Produce':'🥦','Dairy':'🥛','Bakery':'🍞','Meat':'🥩','Beverages':'🧃','Snacks':'🍪',
   'Household':'🧹','Personal Care':'🧴','Hardware':'🔧','Electronics':'🔌','Clothing':'👕','General':'📦'};
-const GHC='GH\u20B5';
+let GHC='GH\u20B5',CUR='GHS',DEC=2,CCODE='GH';
+// Country and currency of this business (organizations.country / currency). Money on screens and
+// receipts follows it; NYANSATEK's own plan is always billed in cedis. Texts go through Hubtel, Ghana only.
+const LOC_CUR={GHS:['GH\u20B5',2,'Ghana cedi'],NGN:['\u20A6',2,'Nigerian naira'],XOF:['CFA ',0,'West African CFA franc'],XAF:['FCFA ',0,'Central African CFA franc'],LRD:['L$',2,'Liberian dollar'],USD:['$',2,'US dollar']};
+const LOC_CC={GH:['Ghana','GHS'],NG:['Nigeria','NGN'],TG:['Togo','XOF'],CI:['C\u00F4te d\u2019Ivoire','XOF'],CM:['Cameroon','XAF'],LR:['Liberia','USD']};
+function applyLoc(o){CCODE=(o&&LOC_CC[o.country])?o.country:'GH';CUR=(o&&LOC_CUR[o.currency])?o.currency:LOC_CC[CCODE][1];GHC=LOC_CUR[CUR][0];DEC=LOC_CUR[CUR][1];}
+function locCardHtml(){
+  if(!prof||prof.role!=='admin')return '';
+  const opt=(obj,sel,lab)=>Object.keys(obj).map(k=>'<option value="'+k+'"'+(k===sel?' selected':'')+'>'+E(lab(k))+'</option>').join('');
+  return '<div class="card" style="max-width:720px;"><h2>Country and currency</h2><p class="hint">Prices, sales and receipts are shown in this currency. Changing it doesn\u2019t convert prices you have already entered.</p>'+
+    '<div style="display:flex;gap:12px;flex-wrap:wrap;"><div class="fg" style="min-width:220px;"><label>Country</label><select id="st-cc" onchange="document.getElementById(\'st-cur\').value=LOC_CC[this.value][1]">'+opt(LOC_CC,CCODE,k=>LOC_CC[k][0])+'</select></div>'+
+    '<div class="fg" style="min-width:260px;"><label>Currency</label><select id="st-cur">'+opt(LOC_CUR,CUR,k=>LOC_CUR[k][2]+' ('+LOC_CUR[k][0].trim()+')')+'</select></div></div>'+
+    '<button class="btn ba" onclick="saveLoc()">Save country and currency</button></div>';
+}
+async function saveLoc(){
+  const cc=document.getElementById('st-cc').value,cu=document.getElementById('st-cur').value;
+  L(true);const{error}=await sb.rpc('set_org_locale',{p_country:cc,p_currency:cu});L(false);
+  if(error){alert('Could not save: '+error.message);return;}
+  if(org){org.country=cc;org.currency=cu;}applyLoc({country:cc,currency:cu});
+  alert('Saved. The app will reload to show '+LOC_CUR[cu][2]+'.');location.reload();
+}
 let sess=null,prof=null,inv=[],cart=[],cCart=[],sCart=[],suppInvList=[],credInvList=[];
 let orgList=[],activeOrg=null,selCreditSale=null,selSuppInv=null;
 let pendSale=null,selStkId=null,activeCat='';
 
 const L=on=>document.getElementById('lov').classList.toggle('on',on);
 const E=s=>!s?'':String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const GH=n=>(n||0).toFixed(2);
+const GH=n=>(n||0).toFixed(DEC);
 const today=()=>new Date().toISOString().split('T')[0];
 const addDays=(d,n)=>{const dt=new Date(d+'T00:00:00');dt.setDate(dt.getDate()+n);return dt.toISOString().split('T')[0];};
 const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -2196,6 +2216,7 @@ async function boot2(){
         // the suspension check just after this.
       }
     }
+    applyLoc(org);
     prof.businessName=org?.business_name||prof.display_name||'Business';
 
     // Restaurants and eateries have their own app. Their accounts live in the same
@@ -2218,7 +2239,7 @@ async function boot2(){
       document.getElementById('sus-admin-body').style.display=prof.role==='admin'?'block':'none';
       document.getElementById('sus-nonadmin-body').style.display=prof.role==='admin'?'none':'block';
       if(prof.role==='admin'){
-        document.getElementById('sus-plan').value=(org.plan_key==='yearly'?'Yearly':'Monthly')+' \u2014 GH\u20B5'+(org.plan_key==='yearly'?'2,000/yr':'200/mo');
+        document.getElementById('sus-plan').value=(org.plan_key==='yearly'?'Yearly':'Monthly')+' \u2014 GH\u20B5'+(org.plan_key==='yearly'?'990/yr':'99/mo');
       }
       scr('x');
       return;
@@ -2628,7 +2649,7 @@ async function startRenewNow(){
 }
 
 async function startUpgrade(){
-  if(!confirm('Upgrade to the Yearly plan now for GH\u20B52,000? This starts a fresh 12-month period from today.'))return;
+  if(!confirm('Upgrade to the Yearly plan now for GH\u20B5990? This starts a fresh 12-month period from today.'))return;
   const{data:org}=await sb.from('organizations').select('*').eq('id',prof.org_id).single();
   if(!org)return;
   payWithPaystack({amountPesewas:99000,email:org.contact_email,onSuccess: async (reference)=>{
@@ -3165,10 +3186,11 @@ function buildSMSMsg(invId,method,tot,items){
   const phoneLine=prof.phone?`\n${prof.phone}`:'';
   const dt=new Date();
   const dateStr=dt.toLocaleDateString()+' '+dt.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-  const itemLines=items.map(i=>`${i.name} x${i.qty} = GHS ${GH(i.price*i.qty)}`).join('\n');
-  return `${biz}${addr}${phoneLine}\n------------------------\nRECEIPT | Inv: ${invId}\n${dateStr}\n------------------------\n${itemLines}\n------------------------\nTOTAL: GHS ${GH(tot)}\nPaid via: ${method}\n------------------------\nThank you for your business!\nPowered by NYANSATEK`;
+  const itemLines=items.map(i=>`${i.name} x${i.qty} = ${CUR} ${GH(i.price*i.qty)}`).join('\n');
+  return `${biz}${addr}${phoneLine}\n------------------------\nRECEIPT | Inv: ${invId}\n${dateStr}\n------------------------\n${itemLines}\n------------------------\nTOTAL: ${CUR} ${GH(tot)}\nPaid via: ${method}\n------------------------\nThank you for your business!\nPowered by NYANSATEK`;
 }
 async function sendSMS(ph,msg){
+  if(CCODE!=='GH')return;   // receipt texts go through Hubtel, which is Ghana only for now
   // Moved from a Netlify function to a Supabase Edge Function so it no
   // longer depends on this site being hosted on Netlify. Same signature,
   // same fire-and-forget error handling as before.
@@ -4816,7 +4838,7 @@ async function loadSettingsView(){
     ]);
     approved=org?.sms_sender_id||'';requested=req?.requested_sender_id||'';
   }catch(e){}
-  el.innerHTML=`${logoCardHtml()}<div class="card" style="max-width:720px;">
+  el.innerHTML=`${logoCardHtml()}${locCardHtml()}${CCODE!=='GH'?'<div class="card" style="max-width:720px;"><h2>Text messages</h2><p class="hint">Receipt texts are available for businesses in Ghana for now. We\u2019ll switch them on for '+E(LOC_CC[CCODE][0])+' as soon as they\u2019re ready.</p></div>':''}<div class="card" style="max-width:720px;${CCODE!=='GH'?'display:none;':''}">
     <h2>Sender name</h2>
     <p class="hint">The name customers see as the sender of your receipt texts. Today your texts come from <b>${E(approved||'NYANSATEK')}</b>.</p>
     ${approved?`<p class="st-ok">Your business’s own sender name <b>${E(approved)}</b> is approved and in use.</p>`:''}
