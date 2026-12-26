@@ -1,6 +1,8 @@
-const CACHE_NAME = 'nyansatek-pos-v20'; // bumped: today's sales in the phone top bar
+const CACHE_NAME = 'nyansatek-pos-v21'; // bumped: French (fr.js, i18n.js)
 const APP_SHELL = [
   './',              // the actual page, whatever it's served as (index.html) — was './pos.html', which doesn't exist and broke install entirely
+  './fr.js',
+  './i18n.js',
   './manifest.json',
   './icon-192.png',
   './icon-512.png'

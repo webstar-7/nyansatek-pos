@@ -25,6 +25,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_T6oCd3aRO0OPheQXEkmvRA_nvIhEPcv";
 const PAYSTACK_PUBLIC_KEY = "pk_live_f06348c9521967084c78419c709c740c7d3b51d2"; // same pk_live_... key already used in the storefront's js/checkout.js -- this is the PUBLIC key, safe to expose here
 const BILLING_API_BASE = "https://nyansatek.systems/.netlify/functions"; // renew/upgrade endpoints are centralized on the storefront -- see their _lib/cors.js for why this cross-origin call is allowed
 </script>
+<script src="fr.js"></script><script src="i18n.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://js.paystack.co/v2/inline.js"></script>
 <style>
@@ -1277,7 +1278,18 @@ let GHC='GH\u20B5',CUR='GHS',DEC=2,CCODE='GH';
 // receipts follows it; NYANSATEK's own plan is always billed in cedis. Texts go through Hubtel, Ghana only.
 const LOC_CUR={GHS:['GH\u20B5',2,'Ghana cedi'],NGN:['\u20A6',2,'Nigerian naira'],XOF:['CFA ',0,'West African CFA franc'],XAF:['FCFA ',0,'Central African CFA franc'],LRD:['L$',2,'Liberian dollar'],USD:['$',2,'US dollar']};
 const LOC_CC={GH:['Ghana','GHS'],NG:['Nigeria','NGN'],TG:['Togo','XOF'],CI:['C\u00F4te d\u2019Ivoire','XOF'],CM:['Cameroon','XAF'],LR:['Liberia','USD']};
-function applyLoc(o){CCODE=(o&&LOC_CC[o.country])?o.country:'GH';CUR=(o&&LOC_CUR[o.currency])?o.currency:LOC_CC[CCODE][1];GHC=LOC_CUR[CUR][0];DEC=LOC_CUR[CUR][1];}
+function applyLoc(o){CCODE=(o&&LOC_CC[o.country])?o.country:'GH';CUR=(o&&LOC_CUR[o.currency])?o.currency:LOC_CC[CCODE][1];GHC=LOC_CUR[CUR][0];DEC=LOC_CUR[CUR][1];if(window.NTI18N)NTI18N.auto(CCODE);if(CUR!=='GHS')relabelCur();}
+// Field labels written with the cedi sign show this business's currency instead.
+function relabelCur(){const s='('+GHC.trim()+')';document.querySelectorAll('label,th,option').forEach(el=>{if(!el.childElementCount&&el.textContent.indexOf('(GH\u20B5)')>=0)el.textContent=el.textContent.replace('(GH\u20B5)',s);});
+  // amounts drawn before the first sale (cart totals) start in this currency too
+  if(typeof GH==='function')document.querySelectorAll('body *').forEach(el=>{if(!el.childElementCount&&/^GH\u20B5 ?0\.00$/.test(el.textContent.trim()))el.textContent=GH(0);});}
+function langCardHtml(){
+  const cur=window.NTI18N?NTI18N.get():'en';
+  const b=(l,txt)=>'<button class="btn '+(cur===l?'ba':'bg')+'" style="margin:0 8px 0 0;" onclick="setLang(\''+l+'\')">'+txt+'</button>';
+  return '<div class="card" style="max-width:720px;" data-no-translate><h2>'+(cur==='fr'?'Langue':'Language')+'</h2><p class="hint">'+(cur==='fr'?'La langue de l\u2019application sur cet appareil. Les entreprises au Togo, en C\u00F4te d\u2019Ivoire et au Cameroun l\u2019ouvrent en fran\u00E7ais.':'The language of the app on this device. Businesses in Togo, C\u00F4te d\u2019Ivoire and Cameroon open it in French.')+'</p>'+b('en','English')+b('fr','Fran\u00E7ais')+'</div>';
+}
+function setLang(l){if(window.NTI18N)NTI18N.set(l);if(l==='fr')setTimeout(()=>{if(typeof loadSettingsView==='function'&&document.getElementById('stv')&&document.getElementById('stv').classList.contains('on'))loadSettingsView();if(document.getElementById('hv')&&document.getElementById('hv').classList.contains('on'))renderGuide();},50);}
+
 function locCardHtml(){
   if(!prof||prof.role!=='admin')return '';
   const opt=(obj,sel,lab)=>Object.keys(obj).map(k=>'<option value="'+k+'"'+(k===sel?' selected':'')+'>'+E(lab(k))+'</option>').join('');
@@ -2391,7 +2403,7 @@ function renderGuide(){
   const guideVideo=`<div class="card gd-video"><video controls playsinline preload="none" poster="assets/guides/shop-${who}.jpg" aria-label="Video guide: how to use NYANSATEK Elite POS"><source src="assets/guides/shop-${who}.mp4" type="video/mp4"></video>
     <h3>Watch: how to use NYANSATEK Elite POS</h3><p class="hint" style="margin:0">A narrated walkthrough of the steps below, ${vLen}. Turn your sound on.</p></div>`;
   if(role!=='admin'){
-    el.innerHTML=`${guideVideo}<div class="card gd-intro"><h2>How to use</h2><p class="hint">Everything you need to sell at the till. Tap a heading to open it.</p></div>
+    el.innerHTML=`${guideVideo}${role!=='admin'?langCardHtml():''}<div class="card gd-intro"><h2>How to use</h2><p class="hint">Everything you need to sell at the till. Tap a heading to open it.</p></div>
       ${sec('signin','Signing in',`<p>Sign in with the <b>Staff Username</b> and password your manager created for you — not the business name.</p>`)}
       ${sale(true)}
       ${sec('credit-c','Selling on credit',`${ol([
@@ -3315,7 +3327,7 @@ function printIF(html){
   f.style.cssText='position:fixed;top:0;left:0;width:0;height:0;border:none;visibility:hidden;';
   document.body.appendChild(f);
   f.onload=()=>setTimeout(()=>{f.contentWindow.focus();f.contentWindow.print();},350);
-  f.srcdoc=html;
+  f.srcdoc=window.NTI18N?NTI18N.html(html):html;
 }
 
 // ── RECENT BILLINGS ──────────────────────────────────────────────
@@ -4838,7 +4850,7 @@ async function loadSettingsView(){
     ]);
     approved=org?.sms_sender_id||'';requested=req?.requested_sender_id||'';
   }catch(e){}
-  el.innerHTML=`${logoCardHtml()}${locCardHtml()}${CCODE!=='GH'?'<div class="card" style="max-width:720px;"><h2>Text messages</h2><p class="hint">Receipt texts are available for businesses in Ghana for now. We\u2019ll switch them on for '+E(LOC_CC[CCODE][0])+' as soon as they\u2019re ready.</p></div>':''}<div class="card" style="max-width:720px;${CCODE!=='GH'?'display:none;':''}">
+  el.innerHTML=`${logoCardHtml()}${locCardHtml()}${langCardHtml()}${CCODE!=='GH'?'<div class="card" style="max-width:720px;"><h2>Text messages</h2><p class="hint">Receipt texts are available for businesses in Ghana for now. We\u2019ll switch them on for '+E(LOC_CC[CCODE][0])+' as soon as they\u2019re ready.</p></div>':''}<div class="card" style="max-width:720px;${CCODE!=='GH'?'display:none;':''}">
     <h2>Sender name</h2>
     <p class="hint">The name customers see as the sender of your receipt texts. Today your texts come from <b>${E(approved||'NYANSATEK')}</b>.</p>
     ${approved?`<p class="st-ok">Your business’s own sender name <b>${E(approved)}</b> is approved and in use.</p>`:''}
