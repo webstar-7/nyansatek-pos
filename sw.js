@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nyansatek-pos-v18'; // bumped: today's sales in the phone top bar
+const CACHE_NAME = 'nyansatek-pos-v19'; // bumped: today's sales in the phone top bar
 const APP_SHELL = [
   './',              // the actual page, whatever it's served as (index.html) — was './pos.html', which doesn't exist and broke install entirely
   './manifest.json',

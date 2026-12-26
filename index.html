@@ -2239,7 +2239,7 @@ async function boot2(){
 async function susRenew(){
   const{data:org}=await sb.from('organizations').select('*').eq('id',prof.org_id).single();
   if(!org)return;
-  const amountPesewas=org.plan_key==='yearly'?200000:20000; // keep in sync with _catalog.js
+  const amountPesewas=org.plan_key==='yearly'?99000:9900; // keep in sync with _catalog.js
   payWithPaystack({amountPesewas,email:org.contact_email,onSuccess: async (reference)=>{
     const msg=document.getElementById('sus-msg');
     msg.innerHTML='<div class="es">Confirming payment...</div>';
@@ -2621,7 +2621,7 @@ function payWithPaystack({amountPesewas, email, onSuccess}){
 async function startRenewNow(){
   const{data:org}=await sb.from('organizations').select('*').eq('id',prof.org_id).single();
   if(!org)return;
-  const amountPesewas=org.plan_key==='yearly'?200000:20000; // keep in sync with _catalog.js
+  const amountPesewas=org.plan_key==='yearly'?99000:9900; // keep in sync with _catalog.js
   payWithPaystack({amountPesewas,email:org.contact_email,onSuccess: async (reference)=>{
     await callBillingEndpoint('renew-subscription',reference);
   }});
@@ -2631,7 +2631,7 @@ async function startUpgrade(){
   if(!confirm('Upgrade to the Yearly plan now for GH\u20B52,000? This starts a fresh 12-month period from today.'))return;
   const{data:org}=await sb.from('organizations').select('*').eq('id',prof.org_id).single();
   if(!org)return;
-  payWithPaystack({amountPesewas:200000,email:org.contact_email,onSuccess: async (reference)=>{
+  payWithPaystack({amountPesewas:99000,email:org.contact_email,onSuccess: async (reference)=>{
     await callBillingEndpoint('upgrade-subscription',reference,{targetPlanKey:'yearly'});
   }});
 }
