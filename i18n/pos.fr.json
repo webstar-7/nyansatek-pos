@@ -376,5 +376,7 @@
 "Amount": "Montant",
 "Description": "Description",
 "Remark": "Remarque",
-"Note": "Remarque"
+"Note": "Remarque",
+"Too many wrong tries. Wait 15 minutes, or sign in with your email address.": "Trop d’essais incorrects. Attendez 15 minutes, ou connectez-vous avec votre adresse email.",
+"We are busy right now. Please try again in a minute.": "Nous sommes très sollicités. Réessayez dans une minute."
 }

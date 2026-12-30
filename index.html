@@ -2111,9 +2111,13 @@ document.getElementById('lf').addEventListener('submit',async e=>{
   const biz=document.getElementById('lb').value.trim(),pw=document.getElementById('lp').value;
   const btn=document.getElementById('lbtn');btn.disabled=true;btn.innerText='Signing in...';
   try{
-    // the server turns an exact business name or cashier username into that one login email (no lists exposed)
-    const{data:loginEmail,error:le}=await sb.rpc('resolve_login_email',{p_login:biz});
-    if(le)throw new Error('Could not reach the server. Check your internet connection and try again.');
+    // the server gives the login email back only with the right password, and limits wrong tries per name
+    let loginEmail=biz.includes('@')?biz.toLowerCase():null;
+    if(!loginEmail){
+      const{data,error:le}=await sb.rpc('login_check',{p_login:biz,p_password:pw});
+      if(le)throw new Error(/Too many|busy/.test(le.message||'')?le.message:'Could not reach the server. Check your internet connection and try again.');
+      loginEmail=data;
+    }
     if(!loginEmail)throw new Error('Business name / username or password is incorrect.');
     const{error:ae}=await sb.auth.signInWithPassword({email:loginEmail,password:pw});
     if(ae)throw new Error('Business name / username or password is incorrect.');
