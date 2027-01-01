@@ -758,6 +758,7 @@ main>.view.on{animation:viewIn .3s ease both;}
               <div class="fg tier"><label>Promo Price (GH&#8373;) <span style="font-weight:400;color:var(--g);">optional — also used as the online price</span></label><input type="number" step="0.01" min="0" id="ed-promo" placeholder="Same as retail"></div>
               <div class="fg"><label>Cost Price (GH&#8373;)</label><input type="number" step="0.01" id="ed-cost"></div>
               <div class="fg"><label>Quantity</label><input type="number" id="ed-qty" min="0"></div>
+              <div id="ed-recipe"></div>
               <div class="fg"><label>Photo</label>
                 <div class="os-row">
                   <img id="ed-photo-prev" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--b);display:none;">
@@ -2858,6 +2859,62 @@ async function doMove(){
 // the owner's Overview refreshes itself every minute while it is open
 setInterval(()=>{try{if(prof&&prof.role==='admin'&&navigator.onLine&&document.visibilityState==='visible'&&document.getElementById('ov').classList.contains('on'))loadInv(prof.org_id).then(()=>loadOverview(true));}catch(e){}},60000);
 
+// ── Recipes and tots (branches step A6) ───────────────────────────
+// An item can be made from other items (its ingredients). Selling it takes the ingredients from the
+// branch's stock (the server does this in adjust_stock): a tot of gin takes 1/25 of a bottle, a plate
+// of jollof takes rice, chicken and oil. Ingredients are marked "ingredient" and hidden from the till.
+var recipeState=null;
+async function loadRecipeEditor(p){
+  const box=document.getElementById('ed-recipe');if(!box)return;
+  recipeState={product:p.id,lines:[],dirty:false};
+  box.innerHTML='<div class="hint">Loading recipe\u2026</div>';
+  try{
+    const{data}=await sb.from('product_recipes').select('ingredient_id,qty').eq('product_id',p.id);
+    recipeState.lines=(data||[]).map(l=>({id:l.ingredient_id,qty:Number(l.qty)}));
+  }catch(e){}
+  renderRecipeEditor(p);
+}
+function renderRecipeEditor(p){
+  const box=document.getElementById('ed-recipe');if(!box||!recipeState)return;
+  p=p||inv.find(x=>x.id===recipeState.product)||{};
+  const name=id=>((inv.find(x=>x.id===id)||{}).name||'(removed item)');
+  const choices=inv.filter(x=>x.id!==p.id&&!x.made_to_order&&!String(x.id).startsWith('local-'));
+  const cost=recipeState.lines.reduce((t,l)=>t+l.qty*Number((inv.find(x=>x.id===l.id)||{}).cost_price||0),0);
+  box.innerHTML='<div class="card" style="margin:10px 0;padding:12px;background:var(--bg2,#faf7f2);">'+
+    '<label class="os-chk" style="margin-bottom:8px;"><input type="checkbox" id="rc-ing"'+(p.is_ingredient?' checked':'')+'> <span>This is an ingredient (kept in stock, hidden from the till)</span></label>'+
+    '<div style="font-weight:700;font-size:.85rem;margin:6px 0 2px;">Made from</div>'+
+    '<p class="hint" style="margin:0 0 6px;">Selling one of this item takes these from stock instead. Leave empty for an item you count on its own.</p>'+
+    (recipeState.lines.length?recipeState.lines.map((l,i)=>'<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--b);font-size:.82rem;"><span>'+E(name(l.id))+'</span><span>'+
+      Number(l.qty.toFixed(4))+' <a href="#" onclick="recipeState.lines.splice('+i+',1);recipeState.dirty=true;renderRecipeEditor();return false;">remove</a></span></div>').join('')+
+      '<div class="hint" style="margin:4px 0 0;">Ingredient cost of one: '+GHC+GH(cost)+'</div>':'')+
+    '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;"><input list="rc-items" id="rc-item" placeholder="Ingredient, e.g. Gin bottle" style="flex:1;min-width:140px;padding:6px;border:1px solid var(--b);border-radius:4px;">'+
+    '<datalist id="rc-items">'+choices.map(x=>'<option value="'+E(x.name)+'">').join('')+'</datalist>'+
+    '<input type="number" id="rc-qty" step="any" min="0" placeholder="Amount" style="width:90px;padding:6px;border:1px solid var(--b);border-radius:4px;">'+
+    '<button type="button" class="btn bsm" onclick="addRecipeLine()">Add</button></div>'+
+    '<div class="hint" style="margin:6px 0 0;">Sold by the tot? Choose the bottle above and type how many tots a bottle gives: '+
+    '<input type="number" id="rc-tots" min="1" step="1" placeholder="e.g. 25" style="width:70px;padding:4px;border:1px solid var(--b);border-radius:4px;"> '+
+    '<button type="button" class="btn bsm" onclick="addTotLine()">Use</button></div></div>';
+}
+function recipeIngredient(){
+  const n=(document.getElementById('rc-item').value||'').trim().toLowerCase();
+  const x=inv.find(i=>i.name.toLowerCase()===n&&i.id!==recipeState.product);
+  if(!x){alert('Choose an ingredient from the list. Add it first as an item (and tick "This is an ingredient").');return null;}
+  if(x.made_to_order){alert('A made-to-order item cannot be an ingredient.');return null;}
+  return x;
+}
+function addRecipeLine(){
+  const x=recipeIngredient();if(!x)return;
+  const q=Number(document.getElementById('rc-qty').value);
+  if(!(q>0)){alert('Type how much of it one sale uses (e.g. 0.25 for a quarter kilo).');return;}
+  recipeState.lines=recipeState.lines.filter(l=>l.id!==x.id).concat([{id:x.id,qty:q}]);recipeState.dirty=true;renderRecipeEditor();
+}
+function addTotLine(){
+  const x=recipeIngredient();if(!x)return;
+  const t=Number(document.getElementById('rc-tots').value);
+  if(!(t>=1)){alert('Type how many tots one bottle gives.');return;}
+  recipeState.lines=recipeState.lines.filter(l=>l.id!==x.id).concat([{id:x.id,qty:1/t}]);recipeState.dirty=true;renderRecipeEditor();
+}
+
 async function loadInv(orgId){
   try{
     const{data,error}=await sb.from('products').select('*').eq('org_id',orgId).order('name');
@@ -3142,7 +3199,7 @@ function renderPG(){
     grid.innerHTML='<div class="pgm">Type a product name above to search.</div>';
     return;
   }
-  const shown=inv.filter(p=>p.name.toLowerCase().includes(search));
+  const shown=inv.filter(p=>!p.is_ingredient&&p.name.toLowerCase().includes(search));
   if(!shown.length){grid.innerHTML='<div class="pgm">No products found.</div>';return;}
   grid.innerHTML='';
   shown.forEach(it=>{
@@ -4113,6 +4170,7 @@ function filterEditSearch(val,ctx){
       document.getElementById(pfx+'whs').value=p.wholesale_price!=null?Number(p.wholesale_price).toFixed(2):'';
       document.getElementById(pfx+'promo').value=p.promo_price!=null?Number(p.promo_price).toFixed(2):'';
       document.getElementById(pfx+'qty').value=p.stock;
+      if(ctx!=='m')loadRecipeEditor(p);
       if(ctx!=='m')fillProductExtras(p);
       document.getElementById(pfx+'form').style.display='block';
     };
@@ -4152,6 +4210,7 @@ async function saveProductEdit(ctx){
   // Master console (ctx 'm') stays online-only for this phase.
   if(ctx==='a'&&!navigator.onLine){if(onOtherBranch()){alert('Editing an item at this branch needs an internet connection.');return;}await goOfflineEdit();return;}
 
+  if(ctx==='a'&&recipeState&&recipeState.product===editProdId&&recipeState.lines.length)fields.made_to_order=true;   // made from ingredients: nothing of its own to count
   let branchVals=null;
   if(ctx==='a'&&onOtherBranch()){
     // at a branch other than Main: the prices and the count typed here belong to this branch only
@@ -4166,6 +4225,11 @@ async function saveProductEdit(ctx){
     if(ctx!=='m'&&pendingPhoto){fields.photo_url=await uploadProductPhoto(editProdId);}
     const{error}=await sb.from('products').update(fields).eq('id',editProdId);
     if(error)throw error;
+    if(ctx==='a'&&recipeState){
+      const r0=await sb.from('products').update({is_ingredient:!!document.getElementById('rc-ing').checked}).eq('id',editProdId);
+      if(r0.error)throw r0.error;
+      if(recipeState.dirty){const rr=await sb.rpc('set_recipe',{p_product:editProdId,p_lines:recipeState.lines.map(l=>({id:l.id,qty:l.qty}))});if(rr.error)throw rr.error;}
+    }
     if(branchVals){
       const r1=await sb.rpc('set_branch_prices',{p_product:editProdId,p_price:branchVals.price,p_wholesale:branchVals.wholesale,p_promo:branchVals.promo});
       if(r1.error)throw r1.error;
