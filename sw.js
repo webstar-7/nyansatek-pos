@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nyansatek-pos-v24'; // bumped: stock changes in one server step (adjust_stock)
+const CACHE_NAME = 'nyansatek-pos-v25'; // bumped: branches (stock and prices per branch)
 const APP_SHELL = [
   './',              // the actual page, whatever it's served as (index.html) — was './pos.html', which doesn't exist and broke install entirely
   './fr.js',

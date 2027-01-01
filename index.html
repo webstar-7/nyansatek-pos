@@ -2571,11 +2571,34 @@ async function loadOverview(){
    '</div>';
 }
 
+// ── BRANCHES (1 Jan 2027) ─────────────────────────────────────────
+// Each branch keeps its own stock and may have its own prices (branch_products). The server knows
+// which branch this login works at (its own branch for cashiers and kitchen, else the Main branch),
+// and branch_catalog returns that branch's numbers, laid here over the product list.
+// Sales and stock changes are tagged to the same branch by the server.
+let curBranchId=null;
+async function applyBranchStock(orgId){
+  try{
+    const{data,error}=await sb.rpc('branch_catalog',{p_org:orgId});
+    if(error||!Array.isArray(data))return;
+    const by=new Map(data.map(c=>[c.product_id,c]));
+    if(data[0])curBranchId=data[0].branch_id;
+    inv.forEach(p=>{
+      const c=by.get(p.id);if(!c)return;
+      p.stock=Number(c.stock);
+      if(c.price!=null){p.base_price=p.price;p.price=Number(c.price);}
+      if(c.wholesale_price!=null)p.wholesale_price=Number(c.wholesale_price);
+      if(c.promo_price!=null)p.promo_price=Number(c.promo_price);
+    });
+  }catch(e){/* older database or offline: products.stock is the Main branch's stock */}
+}
+
 async function loadInv(orgId){
   try{
     const{data,error}=await sb.from('products').select('*').eq('org_id',orgId).order('name');
     if(error)throw error;
     inv=data||[];
+    await applyBranchStock(orgId);
     try{syncPriceLevelUI();}catch(_){}
     // If any offline-created products are still waiting to sync (a genuine
     // sync failure, not just being offline right now), keep them visible
