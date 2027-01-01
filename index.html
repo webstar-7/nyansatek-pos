@@ -2585,11 +2585,11 @@ async function loadOverview(){
 var curBranchId=null,branches=[],mainBranchId=null,branchesLoaded=false;
 async function loadBranches(){
   try{
-    const{data}=await sb.from('branches').select('id,name,is_main,is_active,created_at').eq('org_id',prof.org_id).order('created_at');
+    const{data}=await sb.from('branches').select('id,name,is_main,is_active,created_at,plan_cycle,paid_through_date').eq('org_id',prof.org_id).order('created_at');
     branches=(data||[]).filter(b=>b.is_active).sort((a,b)=>(b.is_main?1:0)-(a.is_main?1:0));
     mainBranchId=(branches.find(b=>b.is_main)||{}).id||null;branchesLoaded=true;
   }catch(e){branches=[];}
-  renderBranchPick();
+  renderBranchPick();checkBranchLapsed();
 }
 const multiBranch=()=>branches.length>1;
 const branchName=id=>((branches.find(b=>b.id===id)||{}).name||'');
@@ -2653,6 +2653,91 @@ async function applyBranchStock(orgId){
       if(c.promo_price!=null)p.promo_price=Number(c.promo_price);
     });
   }catch(e){/* older database or offline: products.stock is the Main branch's stock */}
+}
+
+// ── Branches: adding, renewing, renaming (step A4) ─────────────────
+// One extra branch costs 80% of the app's price (GH₵79/month or GH₵790/year; 80% of the local price abroad).
+// The server quotes the amount, the owner pays with Paystack, and add-branch checks the payment with
+// Paystack before it opens or renews the branch.
+const branchLapsed=b=>!!(b&&!b.is_main&&b.paid_through_date&&new Date(b.paid_through_date+'T23:59:59')<new Date(Date.now()-7*864e5));
+const branchDueSoon=b=>!!(b&&!b.is_main&&b.paid_through_date&&new Date(b.paid_through_date+'T23:59:59')<new Date(Date.now()+3*864e5));
+function checkBranchLapsed(){
+  const b=branches.find(x=>x.id===curBranchId);
+  let ov=document.getElementById('branch-lapsed');
+  if(!branchLapsed(b)){if(ov)ov.remove();return;}
+  if(prof.role==='admin'){
+    if(!ov){ov=document.createElement('div');ov.id='branch-lapsed';ov.style.cssText='background:#fde8e8;color:#8a1c1c;padding:9px 14px;font-size:.82rem;text-align:center;';document.querySelector('.main')&&document.querySelector('.main').prepend(ov);}
+    ov.innerHTML='The subscription for <b>'+E(b.name)+'</b> has ended. Renew it in Settings &gt; Branches to keep its tills working.';
+    return;
+  }
+  if(!ov){ov=document.createElement('div');ov.id='branch-lapsed';ov.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(20,10,12,.92);color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:1.05rem;line-height:1.5;';document.body.appendChild(ov);}
+  ov.innerHTML='<div><b>'+E(b.name)+'</b><br>This branch\'s subscription has ended, so its tills are paused.<br>Please ask the owner to renew it in Settings &gt; Branches.</div>';
+}
+const fmtLocal=l=>l.currency==='GHS'?'GH\u20B5'+Number(l.amount).toLocaleString():Number(l.amount).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g,' ')+' '+(['XOF','XAF'].includes(l.currency)?'CFA':l.currency);
+async function branchApi(body){
+  const res=await fetch(BILLING_API_BASE+'/add-branch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tenantId:prof.org_id,...body})});
+  const j=await res.json().catch(()=>({}));
+  if(!res.ok)throw new Error(j.error||'Something went wrong');
+  return j;
+}
+function branchesCardHtml(){
+  if(!prof||prof.role!=='admin')return '';
+  setTimeout(fillBranchPrices,0);
+  const rows=branches.map(b=>'<tr><td><b>'+E(b.name)+'</b>'+(b.id===curBranchId&&multiBranch()?' <span class="badge bg" style="font-size:.6rem;">working here</span>':'')+'</td><td>'+
+    (b.is_main?'<span class="hint" style="margin:0;">Included in your subscription</span>':(b.paid_through_date?'Paid until '+new Date(b.paid_through_date).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+(branchLapsed(b)?' <span class="badge br">ended</span>':branchDueSoon(b)?' <span class="badge by">due</span>':''):'—'))+'</td><td style="text-align:right;white-space:nowrap;">'+
+    '<button class="btn bsm" onclick="renameBranch(\''+b.id+'\')">Rename</button>'+(b.is_main?'':' <button class="btn bsm ba" onclick="renewBranch(\''+b.id+'\')">Renew</button>')+'</td></tr>').join('');
+  return '<div class="card" style="max-width:720px;"><h2>Branches</h2>'+
+    '<p class="hint">Run more than one location from one account. Each branch keeps its own stock, staff and sales, and may have its own prices. You see every branch, and the total, on the Overview.</p>'+
+    (rows?'<table><tbody>'+rows+'</tbody></table>':'')+
+    '<h3 style="margin:16px 0 6px;font-size:.95rem;">Add a branch</h3>'+
+    '<div class="fg"><label>Branch name</label><input type="text" id="nb-name" maxlength="60" placeholder="e.g. Airport, Adum, Tema Comm. 1"></div>'+
+    '<div class="fg"><label>Pay</label><select id="nb-cycle"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div>'+
+    '<p class="hint" id="nb-price">Loading the price\u2026</p>'+
+    '<button class="btn ba" onclick="addBranchStart()">Pay and add branch</button>'+
+    '<div id="nb-msg" style="margin-top:8px;"></div></div>';
+}
+let branchQuotes={};
+async function fillBranchPrices(){
+  const el=document.getElementById('nb-price');if(!el)return;
+  try{
+    const[m,y]=await Promise.all([branchApi({mode:'quote',cycle:'monthly'}),branchApi({mode:'quote',cycle:'yearly'})]);
+    branchQuotes={monthly:m,yearly:y};
+    el.innerHTML='Each extra branch: <b>'+fmtLocal(m.local)+' a month</b> or <b>'+fmtLocal(y.local)+' a year</b>. Your first branch is included in your subscription.';
+  }catch(e){el.textContent='Could not load the branch price right now. Check your internet connection.';}
+}
+function payForBranch(body,label,done){
+  const q=branchQuotes[body.cycle];
+  if(!q){alert('The branch price has not loaded yet. Please wait a moment and try again.');return;}
+  if(!confirm(label+' for '+fmtLocal(q.local)+(body.cycle==='yearly'?' a year':' a month')+'?'))return;
+  sb.from('organizations').select('contact_email').eq('id',prof.org_id).maybeSingle().then(({data:org})=>{
+    payWithPaystack({amountPesewas:q.amountPesewas,email:org&&org.contact_email,onSuccess:async reference=>{
+      const msg=document.getElementById('nb-msg');if(msg)msg.innerHTML='<div class="es">Confirming payment\u2026</div>';
+      try{
+        await branchApi({mode:'pay',reference,...body});
+        branchesLoaded=false;await loadBranches();await loadSettingsView();
+        alert(done);
+      }catch(e){if(msg)msg.innerHTML='<div class="es" style="color:var(--d);">'+E(e.message)+'. If money left your account, contact NYANSATEK with reference '+E(reference)+'.</div>';}
+    }});
+  });
+}
+function addBranchStart(){
+  const name=(document.getElementById('nb-name').value||'').replace(/\s+/g,' ').trim();
+  const cycle=document.getElementById('nb-cycle').value;
+  if(name.length<2){alert('Give the branch a name.');return;}
+  if(branches.some(b=>b.name.toLowerCase()===name.toLowerCase())){alert('You already have a branch called "'+name+'".');return;}
+  payForBranch({cycle,branchName:name},'Add the branch "'+name+'"','"'+name+'" is ready. Choose it at the top to set its prices and stock, and put its cashiers there in Staff.');
+}
+function renewBranch(id){
+  const b=branches.find(x=>x.id===id);if(!b)return;
+  const cycle=b.plan_cycle||'monthly';
+  payForBranch({cycle,branchId:id},'Renew "'+b.name+'" ('+(cycle==='yearly'?'yearly':'monthly')+')','"'+b.name+'" has been renewed.');
+}
+async function renameBranch(id){
+  const b=branches.find(x=>x.id===id);if(!b)return;
+  const n=prompt('New name for this branch:',b.name);if(n==null)return;
+  const{error}=await sb.rpc('rename_branch',{p_branch:id,p_name:n});
+  if(error){alert(error.message);return;}
+  branchesLoaded=false;await loadBranches();loadSettingsView();
 }
 
 async function loadInv(orgId){
@@ -4951,7 +5036,7 @@ async function loadSettingsView(){
     ]);
     approved=org?.sms_sender_id||'';requested=req?.requested_sender_id||'';
   }catch(e){}
-  el.innerHTML=`${logoCardHtml()}${locCardHtml()}${langCardHtml()}${CCODE!=='GH'?'<div class="card" style="max-width:720px;"><h2>Text messages</h2><p class="hint">Receipt texts are available for businesses in Ghana for now. We\u2019ll switch them on for '+E(LOC_CC[CCODE][0])+' as soon as they\u2019re ready.</p></div>':''}<div class="card" style="max-width:720px;${CCODE!=='GH'?'display:none;':''}">
+  el.innerHTML=`${branchesCardHtml()}${logoCardHtml()}${locCardHtml()}${langCardHtml()}${CCODE!=='GH'?'<div class="card" style="max-width:720px;"><h2>Text messages</h2><p class="hint">Receipt texts are available for businesses in Ghana for now. We\u2019ll switch them on for '+E(LOC_CC[CCODE][0])+' as soon as they\u2019re ready.</p></div>':''}<div class="card" style="max-width:720px;${CCODE!=='GH'?'display:none;':''}">
     <h2>Sender name</h2>
     <p class="hint">The name customers see as the sender of your receipt texts. Today your texts come from <b>${E(approved||'NYANSATEK')}</b>.</p>
     ${approved?`<p class="st-ok">Your business’s own sender name <b>${E(approved)}</b> is approved and in use.</p>`:''}

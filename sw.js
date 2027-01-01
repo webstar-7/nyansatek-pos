@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nyansatek-pos-v26'; // bumped: branches A3 (owner branch switcher, branch report, staff branch)
+const CACHE_NAME = 'nyansatek-pos-v27'; // bumped: branches A4 (add, renew, rename branches)
 const APP_SHELL = [
   './',              // the actual page, whatever it's served as (index.html) — was './pos.html', which doesn't exist and broke install entirely
   './fr.js',
