@@ -851,7 +851,7 @@ main>.view.on{animation:viewIn .3s ease both;}
           </div>
           <div>
             <h3 style="font-size:.88rem;margin-bottom:8px;color:var(--p);">Current Cashiers</h3>
-            <table id="cht"><thead><tr><th>Name</th><th>Username</th><th>Status</th><th>Screening</th><th></th></tr></thead><tbody></tbody></table>
+            <table id="cht"><thead><tr><th>Name</th><th>Username</th><th class="brth" style="display:none;">Branch</th><th>Status</th><th>Screening</th><th></th></tr></thead><tbody></tbody></table>
             <div id="ch-em" class="es" style="display:none;">No cashiers yet — create one on the left.</div>
             <p class="hint" style="margin-top:10px;"><strong>Screening.</strong> Tap <em>Record</em> to keep each person's details and how you confirmed who they are. It does not stop them signing in. Confirm identity with the NIA (fingerprint or face), not by looking at the card, and never keep a photo or copy of anyone's Ghana Card.</p>
           </div>
@@ -1253,6 +1253,11 @@ async function posFetch(input,init){
   return r;
 }
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{global:{fetch:posFetch}});
+// Branches (1 Jan 2027): when a business has more than one branch, every list and report of sales,
+// credit, expenses, cash, stock history and supplies shows the branch being worked in (a cashier's own
+// branch, or the branch the owner picked). The Overview adds a per-branch table with the totals.
+const BRANCH_TABLES=new Set(['sales','credit_sales','credit_payments','expenses','cash_ledger','inventory_log','supply_receipts','supplier_invoices','stores','store_transfers','store_stock_releases']);
+(function(){const from=sb.from.bind(sb);sb.from=function(t){const q=from(t);if(!BRANCH_TABLES.has(t))return q;const sel=q.select.bind(q);q.select=function(...a){const f=sel(...a);const b=branchFilterId();return b?f.eq('branch_id',b):f;};return q;};})();
 async function authExpired(){
   if(authExpiredShown||!sess)return;
   authExpiredShown=true;
@@ -2541,13 +2546,14 @@ async function loadOverview(){
   const todayTotal=salesToday.reduce((s,r)=>s+r.total,0);
   const lowStock=inv.filter(p=>Number(p.stock)<=5).sort((a,b)=>a.stock-b.stock);
   const recent=salesToday.slice(0,6);
+  const branchCard=await branchReportCard();
   const hour=new Date().getHours();
   const greet=hour<12?'morning':hour<17?'afternoon':'evening';
   el.innerHTML=
    '<div class="card" style="margin-bottom:16px;">'+
      '<h2 style="border:0;margin-bottom:2px;padding-bottom:0;">Good '+greet+', '+E(prof.businessName||prof.display_name||'')+'</h2>'+
-     '<p class="hint" style="margin-bottom:0;">'+new Date().toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric'})+'</p>'+
-   '</div>'+
+     '<p class="hint" style="margin-bottom:0;">'+new Date().toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric'})+(multiBranch()?' · '+E(branchName(curBranchId)):'')+'</p>'+
+   '</div>'+branchCard+
    '<div class="mg">'+
      '<div class="mc hl kpi-link" onclick="swV(\'lv\');swLedTab(\'sh\');"><p>Sales Today</p><h3>'+GHC+GH(todayTotal)+'</h3></div>'+
      '<div class="mc kpi-link" onclick="swV(\'lv\');swLedTab(\'sh\');"><p>Transactions Today</p><h3>'+salesToday.length+'</h3></div>'+
@@ -2576,17 +2582,73 @@ async function loadOverview(){
 // which branch this login works at (its own branch for cashiers and kitchen, else the Main branch),
 // and branch_catalog returns that branch's numbers, laid here over the product list.
 // Sales and stock changes are tagged to the same branch by the server.
-let curBranchId=null;
+var curBranchId=null,branches=[],mainBranchId=null,branchesLoaded=false;
+async function loadBranches(){
+  try{
+    const{data}=await sb.from('branches').select('id,name,is_main,is_active,created_at').eq('org_id',prof.org_id).order('created_at');
+    branches=(data||[]).filter(b=>b.is_active).sort((a,b)=>(b.is_main?1:0)-(a.is_main?1:0));
+    mainBranchId=(branches.find(b=>b.is_main)||{}).id||null;branchesLoaded=true;
+  }catch(e){branches=[];}
+  renderBranchPick();
+}
+const multiBranch=()=>branches.length>1;
+const branchName=id=>((branches.find(b=>b.id===id)||{}).name||'');
+function branchFilterId(){return prof&&prof.role!=='master'&&multiBranch()&&curBranchId?curBranchId:null;}
+function onOtherBranch(){return multiBranch()&&curBranchId&&curBranchId!==mainBranchId;}
+function renderBranchPick(){
+  let el=document.getElementById('branch-pick');
+  const box=document.querySelector('.top .r');
+  if(!el&&box){el=document.createElement('div');el.id='branch-pick';el.style.cssText='display:flex;align-items:center;gap:6px;font-size:.78rem;margin-right:auto;';box.prepend(el);}
+  if(!el)return;
+  if(!multiBranch()){el.style.display='none';return;}
+  el.style.display='flex';
+  if(prof.role==='admin'){
+    el.innerHTML='<span style="color:var(--g);">Branch</span><select id="branch-sel" style="padding:5px 8px;border:1px solid var(--b);border-radius:6px;font-size:.8rem;">'+
+      branches.map(b=>'<option value="'+b.id+'"'+(b.id===curBranchId?' selected':'')+'>'+E(b.name)+'</option>').join('')+'</select>';
+    document.getElementById('branch-sel').onchange=e=>pickBranch(e.target.value);
+  }else el.innerHTML='<span style="color:var(--g);">Branch</span><b>'+E(branchName(curBranchId))+'</b>';
+}
+async function pickBranch(id){
+  if(!navigator.onLine){alert('Switching branches needs an internet connection.');renderBranchPick();return;}
+  L(true);
+  try{
+    const{error}=await sb.rpc('set_active_branch',{p_branch:id===mainBranchId?null:id});
+    if(error)throw error;
+    curBranchId=id;cart=[];try{renderCart();}catch(_){}
+    await loadInv(prof.org_id);
+    try{await refSales();}catch(_){}
+    if(document.getElementById('ov')&&document.getElementById('ov').classList.contains('on'))await loadOverview();
+  }catch(e){alert('Could not switch branch: '+(e.message||e));}
+  L(false);renderBranchPick();
+}
+async function branchReportCard(){
+  if(!multiBranch()||prof.role!=='admin')return '';
+  const t=today(),from={d:t,w:addDays(t,-6),m:addDays(t,-29)};
+  const get=async f=>{const{data,error}=await sb.rpc('branch_report',{p_from:f,p_to:t});return error?null:data;};
+  const [d,w,m]=await Promise.all([get(from.d),get(from.w),get(from.m)]);
+  if(!d)return '';
+  const row=(name,a,b,c,bold)=>'<tr'+(bold?' style="font-weight:700;border-top:2px solid var(--b);"':'')+'><td>'+name+'</td><td style="text-align:right;">'+GHC+GH(a.revenue)+'<div class="hint" style="margin:0;">'+a.sales_count+' sales</div></td><td style="text-align:right;">'+GHC+GH(a.profit)+'</td><td style="text-align:right;">'+GHC+GH(b.revenue)+'</td><td style="text-align:right;">'+GHC+GH(c.revenue)+'</td><td style="text-align:right;">'+GHC+GH(a.expenses)+'</td><td style="text-align:center;">'+(a.low_stock?'<span class="badge by">'+a.low_stock+'</span>':'0')+'</td><td style="text-align:right;">'+GHC+GH(a.stock_value)+'</td></tr>';
+  const sum=arr=>arr.reduce((t,x)=>({revenue:t.revenue+Number(x.revenue),sales_count:t.sales_count+Number(x.sales_count),profit:t.profit+Number(x.profit),expenses:t.expenses+Number(x.expenses),low_stock:t.low_stock+Number(x.low_stock),stock_value:t.stock_value+Number(x.stock_value)}),{revenue:0,sales_count:0,profit:0,expenses:0,low_stock:0,stock_value:0});
+  const num=x=>({revenue:Number(x.revenue),sales_count:Number(x.sales_count),profit:Number(x.profit),expenses:Number(x.expenses),low_stock:Number(x.low_stock),stock_value:Number(x.stock_value)});
+  const byId=(arr,id)=>num((arr||[]).find(x=>x.branch_id===id)||{revenue:0,sales_count:0,profit:0,expenses:0,low_stock:0,stock_value:0});
+  return '<div class="card" style="margin-bottom:16px;"><h2>Branches</h2><div style="overflow-x:auto;"><table><thead><tr><th>Branch</th><th style="text-align:right;">Sales today</th><th style="text-align:right;">Profit today</th><th style="text-align:right;">Last 7 days</th><th style="text-align:right;">Last 30 days</th><th style="text-align:right;">Expenses today</th><th style="text-align:center;">Low stock</th><th style="text-align:right;">Stock value</th></tr></thead><tbody>'+
+    d.map(x=>row(E(x.name)+(x.branch_id===curBranchId?' <span class="badge bg" style="font-size:.6rem;">working here</span>':''),num(x),byId(w,x.branch_id),byId(m,x.branch_id),false)).join('')+
+    row('All branches',sum(d),sum(w||[]),sum(m||[]),true)+
+    '</tbody></table></div><p class="hint" style="margin-bottom:0;">Each branch first, then the total. The rest of this page shows <b>'+E(branchName(curBranchId))+'</b>; switch branch at the top.</p></div>';
+}
+
 async function applyBranchStock(orgId){
   try{
     const{data,error}=await sb.rpc('branch_catalog',{p_org:orgId});
     if(error||!Array.isArray(data))return;
     const by=new Map(data.map(c=>[c.product_id,c]));
     if(data[0])curBranchId=data[0].branch_id;
+    if(orgId===prof.org_id&&!branchesLoaded)await loadBranches();
     inv.forEach(p=>{
       const c=by.get(p.id);if(!c)return;
       p.stock=Number(c.stock);
-      if(c.price!=null){p.base_price=p.price;p.price=Number(c.price);}
+      p.base_price=p.price;p.base_wholesale=p.wholesale_price;p.base_promo=p.promo_price;
+      if(c.price!=null)p.price=Number(c.price);
       if(c.wholesale_price!=null)p.wholesale_price=Number(c.wholesale_price);
       if(c.promo_price!=null)p.promo_price=Number(c.promo_price);
     });
@@ -2764,22 +2826,23 @@ async function loadCashiers(){
   const tb=document.querySelector('#cht tbody'),em=document.getElementById('ch-em');
   if(!tb)return;
   L(true);
-  const{data,error}=await sb.from('profiles').select('id,full_name,login_username,is_active,created_at,role')
+  const{data,error}=await sb.from('profiles').select('id,full_name,login_username,is_active,created_at,role,branch_id')
     .eq('org_id',prof.org_id).eq('role','cashier').order('full_name');
   await loadScreening();
   L(false);
-  tb.innerHTML='';
+  tb.innerHTML='';document.querySelectorAll('#cht .brth').forEach(th=>th.style.display=multiBranch()?'':'none');
   if(error){em.style.display='block';em.innerText='Could not load cashiers: '+error.message;return;}
   if(!data||!data.length){em.style.display='block';return;}
   em.style.display='none';
   data.forEach(c=>{
     const tr=document.createElement('tr');
     tr.innerHTML=`<td><strong>${E(c.full_name||'—')}</strong></td>
-      <td style="font-family:monospace;">${E(c.login_username||'—')}</td>
+      <td style="font-family:monospace;">${E(c.login_username||'—')}</td>${multiBranch()?`<td><select class="brsel" style="padding:4px 6px;border:1px solid var(--b);border-radius:4px;font-size:.75rem;">${branches.map(b=>`<option value="${b.id}"${b.id===c.branch_id?' selected':''}>${E(b.name)}</option>`).join('')}</select></td>`:''}
       <td><span class="badge ${c.is_active?'bg':'br'}">${c.is_active?'Active':'Inactive'}</span></td>
       ${screenCell(c)}
       <td><button class="btn bsm bd del">Delete</button></td>`;
     tr.querySelector('.scr').onclick=()=>openScreening(c);
+    const bs=tr.querySelector('.brsel');if(bs)bs.onchange=async()=>{const{error}=await sb.rpc('set_staff_branch',{p_staff:c.id,p_branch:bs.value});if(error){alert('Could not move this login: '+error.message);bs.value=c.branch_id||mainBranchId;}else c.branch_id=bs.value;};
     tr.querySelector('.del').onclick=()=>deleteCashier(c.id,c.full_name);
     tb.appendChild(tr);
   });
@@ -3502,13 +3565,15 @@ document.getElementById('apf').addEventListener('submit',async e=>{
     alert(`You're offline — "${nm}" has been saved on this device and will sync automatically once you're back online.`+(hadPhoto?' The photo was not saved: add it under Admin Inventory → Edit when you are online.':''));
   };
 
-  if(!navigator.onLine){await goOfflineCreate();return;}
+  if(!navigator.onLine){if(onOtherBranch()){alert('Adding an item at this branch needs an internet connection.');return;}await goOfflineCreate();return;}
 
   try{
-    const{data:prod,error}=await sb.from('products').upsert(
-      {org_id:prof.org_id,barcode:br,name:nm,price:sp,cost_price:cp,stock:stk},
-      {onConflict:'org_id,barcode'}).select().single();
+    const atBranch=onOtherBranch();
+    const row={org_id:prof.org_id,barcode:br,name:nm,price:sp,cost_price:cp,stock:stk};
+    if(atBranch)delete row.stock;   // the count belongs to this branch, not Main
+    const{data:prod,error}=await sb.from('products').upsert(row,{onConflict:'org_id,barcode'}).select().single();
     if(error)throw error;
+    if(atBranch){const rb=await sb.rpc('set_branch_stock',{p_product:prod.id,p_stock:stk});if(rb.error)throw rb.error;}
     await sb.from('inventory_log').insert({org_id:prof.org_id,product_id:prod.id,
       product_name_snapshot:nm,added_by:prof.id,qty_added:stk,stock_before:0,stock_after:stk,note:note||'Initial stock'});
     // a photo picked on the Create form is saved with the new product (needs internet)
@@ -3882,13 +3947,28 @@ async function saveProductEdit(ctx){
   };
 
   // Master console (ctx 'm') stays online-only for this phase.
-  if(ctx==='a'&&!navigator.onLine){await goOfflineEdit();return;}
+  if(ctx==='a'&&!navigator.onLine){if(onOtherBranch()){alert('Editing an item at this branch needs an internet connection.');return;}await goOfflineEdit();return;}
 
+  let branchVals=null;
+  if(ctx==='a'&&onOtherBranch()){
+    // at a branch other than Main: the prices and the count typed here belong to this branch only
+    const bp=inv.find(i=>i.id===editProdId)||{};
+    const over=(v,base)=>v==null||Number(v)===Number(base==null?NaN:base)?null:v;
+    branchVals={stock:fields.stock,price:over(fields.price,bp.base_price!=null?bp.base_price:bp.price),
+      wholesale:over(fields.wholesale_price,bp.base_wholesale),promo:over(fields.promo_price,bp.base_promo)};
+    delete fields.stock;delete fields.price;delete fields.wholesale_price;delete fields.promo_price;
+  }
   L(true);
   try{
     if(ctx!=='m'&&pendingPhoto){fields.photo_url=await uploadProductPhoto(editProdId);}
     const{error}=await sb.from('products').update(fields).eq('id',editProdId);
     if(error)throw error;
+    if(branchVals){
+      const r1=await sb.rpc('set_branch_prices',{p_product:editProdId,p_price:branchVals.price,p_wholesale:branchVals.wholesale,p_promo:branchVals.promo});
+      if(r1.error)throw r1.error;
+      const r2=await sb.rpc('set_branch_stock',{p_product:editProdId,p_stock:branchVals.stock});
+      if(r2.error)throw r2.error;
+    }
     L(false);
     pendingPhoto=null;photoRemoved=false;
     await loadInv(orgId);
