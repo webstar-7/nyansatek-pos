@@ -1412,6 +1412,11 @@ async function setIdMapping(localId,realId){
     return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);});
   }catch(e){console.warn('Could not persist id mapping:',e);}
 }
+// Stock changes go through adjust_stock (1 Jan 2027): the server adds or takes away the amount in one step,
+// so two tills selling the same item at the same moment can no longer overwrite each other.
+async function adjStock(id,delta){const{data,error}=await sb.rpc('adjust_stock',{p_product:id,p_delta:delta});if(error)throw error;return Number(data);}
+async function adjStockMany(items){if(!items.length)return;const{error}=await sb.rpc('adjust_stock_many',{p_items:items});if(error)throw error;}
+
 async function resolveId(id){
   if(!isLocalId(id))return id;
   try{
@@ -1760,10 +1765,8 @@ async function syncOneQueuedAdminAction(rec){
     const realId=await resolveId(p.productId);
     if(isLocalId(realId))throw new Error('Product this stock belongs to has not finished syncing yet — will retry.');
     if(!rec.stockApplied){
-      const{data:current}=await sb.from('products').select('stock,name').eq('id',realId).single();
-      const before=current?current.stock:0;
-      const after=before+p.qty;
-      await sb.from('products').update({stock:after}).eq('id',realId);
+      const{data:current}=await sb.from('products').select('name').eq('id',realId).single();
+      const after=await adjStock(realId,p.qty),before=after-p.qty;
       await sb.from('inventory_log').insert({org_id:p.org_id,product_id:realId,
         product_name_snapshot:current?current.name:p.nameSnapshot,added_by:p.added_by,
         qty_added:p.qty,stock_before:before,stock_after:after,note:p.note||null});
@@ -1869,10 +1872,7 @@ async function syncOneQueuedFinanceAction(rec){
     }
     if(!rec.stockApplied){
       for(const it of p.items){
-        const{data:current}=await sb.from('products').select('stock').eq('id',it.id).single();
-        const serverStock=current?current.stock:0;
-        const newStock=serverStock-it.qty;
-        await sb.from('products').update({stock:newStock}).eq('id',it.id);
+        const newStock=await adjStock(it.id,-it.qty);
         if(newStock<0)console.warn(`Offline credit sale oversold "${it.name}": server stock is now ${newStock}.`);
       }
       rec.stockApplied=true;await updateQueuedFinanceAction(rec);
@@ -2013,10 +2013,7 @@ async function syncOneQueuedSale(rec){
   // negative — see the block comment above for why that's intentional.
   if(!rec.stockApplied){
     for(const it of p.items){
-      const{data:current}=await sb.from('products').select('stock').eq('id',it.id).single();
-      const serverStock=current?current.stock:0;
-      const newStock=serverStock-it.qty;
-      await sb.from('products').update({stock:newStock}).eq('id',it.id);
+      const newStock=await adjStock(it.id,-it.qty);
       if(newStock<0){
         console.warn(`Offline sale oversold "${it.name}": server stock is now ${newStock}. Flag for review.`);
       }
@@ -3092,7 +3089,7 @@ async function finSale(mode,phone){
       qty:it.qty,line_total:it.price*it.qty,price_level:it.price_level||'retail'
     })));
     if(itemsErr)throw itemsErr;
-    for(const it of cartSnap)await sb.from('products').update({stock:it.stock-it.qty}).eq('id',it.id);
+    await adjStockMany(cartSnap.map(it=>({id:it.id,delta:-it.qty})));
     cart=[];document.getElementById('ten').value='';priceLevel='retail';syncPriceLevelUI();
     await loadInv(prof.org_id);renderCart();await refSales();L(false);
     if(mode==='print'){
@@ -3157,7 +3154,7 @@ async function submitCreditSale({cn,cphone,due,note,cartSnap}){
       qty:it.qty,line_total:it.price*it.qty,price_level:it.price_level||'retail'
     })));
     if(itemsErr)throw itemsErr;
-    for(const it of cartSnap)await sb.from('products').update({stock:it.stock-it.qty}).eq('id',it.id);
+    await adjStockMany(cartSnap.map(it=>({id:it.id,delta:-it.qty})));
     await loadInv(prof.org_id);
     return{invId,cashierName,offline:false};
   }catch(err){
@@ -3406,8 +3403,7 @@ async function voidSale(saleId){
   for(const it of (items||[])){
     if(!it.product_id)continue;
     const prod=inv.find(i=>i.id===it.product_id);
-    const before=prod?prod.stock:0,after=before+it.qty;
-    await sb.from('products').update({stock:after}).eq('id',it.product_id);
+    const after=await adjStock(it.product_id,it.qty),before=after-it.qty;
     await sb.from('inventory_log').insert({org_id:prof.org_id,product_id:it.product_id,
       product_name_snapshot:it.name_snapshot,added_by:prof.id,qty_added:it.qty,
       stock_before:before,stock_after:after,
@@ -3569,10 +3565,9 @@ async function addStk(ctx){
 
   L(true);
   try{
-    const{error:updErr}=await sb.from('products').update({stock:ns}).eq('id',selStkPId);
-    if(updErr)throw updErr;
+    const ns=await adjStock(selStkPId,qty);   // the live count may have moved since this page loaded
     await sb.from('inventory_log').insert({org_id:orgId,product_id:selStkPId,product_name_snapshot:prod.name,
-      added_by:prof.id,qty_added:qty,stock_before:prod.stock,stock_after:ns,
+      added_by:prof.id,qty_added:qty,stock_before:ns-qty,stock_after:ns,
       note:note||(ctx==='m'?'Added by NYANSATEK':null)});
     L(false);resetForm();
     await loadInv(orgId);alert(`Added ${qty} units. New stock: ${ns}`);
@@ -3792,8 +3787,7 @@ async function releaseToStock(transferId,maxRem){
   await sb.from('store_transfers').update({qty_released:item.qty_released+qty}).eq('id',transferId);
   if(item.product_id){
     const prod=inv.find(i=>i.id===item.product_id);
-    const before=prod?prod.stock:0,after=before+qty;
-    await sb.from('products').update({stock:after}).eq('id',item.product_id);
+    const after=await adjStock(item.product_id,qty),before=after-qty;
     await sb.from('inventory_log').insert({org_id:prof.org_id,product_id:item.product_id,
       product_name_snapshot:item.name_snapshot,added_by:prof.id,qty_added:qty,
       stock_before:before,stock_after:after,note:'Released from '+(item.stores?.name||'store')+' hold'});
@@ -4220,7 +4214,7 @@ async function recordSuppInv(){
   for(const it of sCart2){
     if(it.dest==='stock'&&it.pid){
       const prod=inv.find(i=>i.id===it.pid);
-      if(prod)await sb.from('products').update({stock:prod.stock+it.qty}).eq('id',it.pid);
+      if(prod)await adjStock(it.pid,it.qty);
     }
   }
   const whItems=sCart2.filter(it=>it.dest==='warehouse');
