@@ -2694,7 +2694,7 @@ function branchesCardHtml(){
   return '<div class="card" style="max-width:720px;"><h2>Branches</h2>'+
     '<p class="hint">Run more than one location from one account. Each branch keeps its own stock, staff and sales, and may have its own prices. You see every branch, and the total, on the Overview.</p>'+
     (rows?'<table><tbody>'+rows+'</tbody></table>':'')+
-    moveStockHtml()+alertPhoneHtml()+
+    moveStockHtml()+pushHtml()+alertPhoneHtml()+
     '<h3 style="margin:16px 0 6px;font-size:.95rem;">Add a branch</h3>'+
     '<div class="fg"><label>Branch name</label><input type="text" id="nb-name" maxlength="60" placeholder="e.g. Airport, Adum, Tema Comm. 1"></div>'+
     '<div class="fg"><label>Pay</label><select id="nb-cycle"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div>'+
@@ -2913,6 +2913,50 @@ function addTotLine(){
   const t=Number(document.getElementById('rc-tots').value);
   if(!(t>=1)){alert('Type how many tots one bottle gives.');return;}
   recipeState.lines=recipeState.lines.filter(l=>l.id!==x.id).concat([{id:x.id,qty:1/t}]);recipeState.dirty=true;renderRecipeEditor();
+}
+
+// ── Phone notifications (1 Jan 2027) ──────────────────────────────
+// Free alerts to the owner's phone (low stock at a branch, shortages in a closing count). While any of
+// the owner's phones has them on, the server sends these instead of texts. iPhones need the app added
+// to the Home Screen first (Share > Add to Home Screen), then opened from there.
+const pushOk=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+function pushHtml(){
+  if(!prof||prof.role!=='admin')return '';
+  setTimeout(refreshPushStatus,0);
+  return '<h3 style="margin:16px 0 6px;font-size:.95rem;">Phone notifications</h3>'+
+    '<p class="hint">Free alerts on this phone when an item runs low at any branch or a closing count finds items short.'+(CCODE==='GH'?' While a phone has them on, we send these instead of texts.':'')+'</p>'+
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="push-status" class="hint" style="margin:0;">Checking\u2026</span>'+
+    '<button class="btn bsm ba" id="push-btn" style="display:none;" onclick="togglePush()">Turn on</button></div>';
+}
+async function pushSub(){try{const reg=await navigator.serviceWorker.ready;return await reg.pushManager.getSubscription();}catch(e){return null;}}
+async function refreshPushStatus(){
+  const st=document.getElementById('push-status'),btn=document.getElementById('push-btn');if(!st)return;
+  if(!pushOk()){st.textContent=/iPhone|iPad/.test(navigator.userAgent)?'On iPhone: tap Share, then "Add to Home Screen", open the app from there and come back here.':'This browser cannot show notifications. Try Chrome on Android.';return;}
+  let n=0;try{const{data}=await sb.rpc('my_push_devices');n=Number(data)||0;}catch(e){}
+  const sub=await pushSub(),denied=Notification.permission==='denied';
+  st.textContent=sub?'On for this phone'+(n>1?' and '+(n-1)+' other'+(n>2?'s':''):'')+'.':denied?'Notifications are blocked for this site. Allow them in the browser settings, then try again.':(n?'On for '+n+' other phone'+(n>1?'s':'')+'; off on this one.':'Off.');
+  btn.style.display=denied&&!sub?'none':'';btn.textContent=sub?'Turn off on this phone':'Turn on for this phone';
+}
+function b64ToBytes(b){const p='='.repeat((4-b.length%4)%4);const s=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(s,c=>c.charCodeAt(0));}
+async function togglePush(){
+  if(!navigator.onLine){alert('This needs an internet connection.');return;}
+  L(true);
+  try{
+    const cur=await pushSub();
+    if(cur){await sb.rpc('remove_push_subscription',{p_endpoint:cur.endpoint});await cur.unsubscribe();}
+    else{
+      const perm=await Notification.requestPermission();
+      if(perm!=='granted'){L(false);alert('Notifications were not allowed. You can allow them in the browser settings for this site.');refreshPushStatus();return;}
+      let{data:key}=await sb.rpc('push_public_key');
+      if(!key){const r=await fetch(SUPABASE_URL+'/functions/v1/owner-push',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"init":true}'});key=(await r.json()).publicKey;}
+      const reg=await navigator.serviceWorker.ready;
+      const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(key)});
+      const j=sub.toJSON();
+      const{error}=await sb.rpc('save_push_subscription',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_ua:navigator.userAgent});
+      if(error){await sub.unsubscribe();throw error;}
+    }
+  }catch(e){alert('Could not change notifications: '+(e.message||e));}
+  L(false);refreshPushStatus();
 }
 
 async function loadInv(orgId){

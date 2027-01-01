@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nyansatek-pos-v29'; // bumped: branches A6 (recipes and tots)
+const CACHE_NAME = 'nyansatek-pos-v30'; // bumped: phone notifications for owners
 const APP_SHELL = [
   './',              // the actual page, whatever it's served as (index.html) — was './pos.html', which doesn't exist and broke install entirely
   './fr.js',
@@ -93,4 +93,26 @@ self.addEventListener('fetch', event => {
       return cached || network;
     })
   );
+});
+
+// Phone notifications to the owner (1 Jan 2027): low stock at a branch, shortages found by a closing count.
+// Sent by the owner-push function; tapping one opens the app on the Overview.
+self.addEventListener('push', event => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (e) { d = { body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(self.registration.showNotification(d.title || 'NYANSATEK', {
+    body: d.body || '',
+    icon: 'icon-192.png',
+    badge: 'icon-192.png',
+    tag: d.tag || undefined,
+    data: { url: self.registration.scope }
+  }));
+});
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || self.registration.scope;
+  event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) { if (c.url.startsWith(self.registration.scope) && 'focus' in c) return c.focus(); }
+    return clients.openWindow(url);
+  }));
 });
