@@ -632,6 +632,7 @@ main>.view.on{animation:viewIn .3s ease both;}
     <div id="olv" class="view" style="padding:16px;overflow-y:auto;height:100%;"></div>
 
     <!-- SETTINGS -->
+    <div id="ccv" class="view" style="padding:16px;overflow-y:auto;height:100%;"></div>
     <div id="stv" class="view" style="padding:16px;overflow-y:auto;height:100%;"></div>
 
     <!-- HOW TO USE -->
@@ -2312,6 +2313,7 @@ function swV(v){
   if(v==='hv')renderGuide();
   if(v==='msmsv'&&window.tsmsLoad)tsmsLoad();
   if(v==='stv')loadSettingsView();
+  if(v==='ccv')renderCount();
   if(v==='olv')renderOnlineOrders();
 }
 
@@ -2324,6 +2326,7 @@ const NAV_ICONS=(()=>{const P={
   lv:'<path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6.5A2.5 2.5 0 0 0 4 21.5Z"/><path d="M9 7h7M9 11h5"/>',
   mlv:'<path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6.5A2.5 2.5 0 0 0 4 21.5Z"/><path d="M9 7h7M9 11h5"/>',
   bv:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
+  ccv:'<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/>',
   stv:'<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   hv:'<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
   mv:'<path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M9 21v-5h6v5M9 10h.01M15 10h.01"/>',
@@ -2334,8 +2337,8 @@ function buildNav(role){
   const tabs=role==='master'
     ?[['mv','Businesses'],['msmsv','Tenant SMS'],['miv','Inv. Manager'],['mlv','Financial Ledger']]
     :role==='admin'
-    ?[['ov','Overview'],['cv','Cashier'],['av','Admin Inventory'],['chv','Cashiers'],['lv','SME Ledger'],['bv','Billing'],['stv','Settings'],['hv','How to use']]
-    :[['cv','Cashier'],['hv','How to use']];
+    ?[['ov','Overview'],['cv','Cashier'],['ccv','Closing count'],['av','Admin Inventory'],['chv','Cashiers'],['lv','SME Ledger'],['bv','Billing'],['stv','Settings'],['hv','How to use']]
+    :[['cv','Cashier'],['ccv','Closing count'],['hv','How to use']];
   tabs.forEach(([k,l],i)=>{
     const b=document.createElement('button');b.id='t-'+k;b.innerHTML=(NAV_ICONS[k]||'')+'<span></span>';b.lastChild.textContent=l;
     if(i===0)b.classList.add('on');b.onclick=()=>swV(k);nav.appendChild(b);
@@ -2515,9 +2518,9 @@ function renderGuide(){
   <div class="card gd-help"><b>Need help?</b> Call NYANSATEK support on <a href="tel:0536340578">0536 340 578</a>.</div>`;
 }
 
-async function loadOverview(){
+async function loadOverview(quiet){
   const el=document.getElementById('ov');
-  el.innerHTML='<div class="es">Loading...</div>';
+  if(!quiet)el.innerHTML='<div class="es">Loading...</div>';
   const t=today();
   let salesToday=[];
   let salesWeek=[];
@@ -2547,13 +2550,14 @@ async function loadOverview(){
   const lowStock=inv.filter(p=>Number(p.stock)<=5).sort((a,b)=>a.stock-b.stock);
   const recent=salesToday.slice(0,6);
   const branchCard=await branchReportCard();
+  const countCard=await countsCardHtml();
   const hour=new Date().getHours();
   const greet=hour<12?'morning':hour<17?'afternoon':'evening';
   el.innerHTML=
    '<div class="card" style="margin-bottom:16px;">'+
      '<h2 style="border:0;margin-bottom:2px;padding-bottom:0;">Good '+greet+', '+E(prof.businessName||prof.display_name||'')+'</h2>'+
      '<p class="hint" style="margin-bottom:0;">'+new Date().toLocaleDateString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric'})+(multiBranch()?' · '+E(branchName(curBranchId)):'')+'</p>'+
-   '</div>'+branchCard+
+   '</div>'+branchCard+countCard+
    '<div class="mg">'+
      '<div class="mc hl kpi-link" onclick="swV(\'lv\');swLedTab(\'sh\');"><p>Sales Today</p><h3>'+GHC+GH(todayTotal)+'</h3></div>'+
      '<div class="mc kpi-link" onclick="swV(\'lv\');swLedTab(\'sh\');"><p>Transactions Today</p><h3>'+salesToday.length+'</h3></div>'+
@@ -2689,6 +2693,7 @@ function branchesCardHtml(){
   return '<div class="card" style="max-width:720px;"><h2>Branches</h2>'+
     '<p class="hint">Run more than one location from one account. Each branch keeps its own stock, staff and sales, and may have its own prices. You see every branch, and the total, on the Overview.</p>'+
     (rows?'<table><tbody>'+rows+'</tbody></table>':'')+
+    moveStockHtml()+alertPhoneHtml()+
     '<h3 style="margin:16px 0 6px;font-size:.95rem;">Add a branch</h3>'+
     '<div class="fg"><label>Branch name</label><input type="text" id="nb-name" maxlength="60" placeholder="e.g. Airport, Adum, Tema Comm. 1"></div>'+
     '<div class="fg"><label>Pay</label><select id="nb-cycle"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></div>'+
@@ -2739,6 +2744,119 @@ async function renameBranch(id){
   if(error){alert(error.message);return;}
   branchesLoaded=false;await loadBranches();loadSettingsView();
 }
+
+// ── Control (branches step A5) ────────────────────────────────────
+// Closing count: staff count what is on the shelf without seeing the book figure; the server compares,
+// sets the branch's stock to the count, and texts the owner if anything is short (Ghana, alert number set).
+function renderCount(){
+  const el=document.getElementById('ccv');if(!el)return;
+  const items=inv.filter(p=>!p.made_to_order&&!String(p.id).startsWith('local-')).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.name.localeCompare(b.name));
+  el.innerHTML='<div class="card" style="max-width:760px;"><h2>Closing count'+(multiBranch()?' \u00b7 '+E(branchName(curBranchId)):'')+'</h2>'+
+    '<p class="hint">Count what is actually on the shelf and type the number for each item you counted. Leave an item empty to skip it. '+
+    (prof.role==='admin'?'':'The owner sees the result.')+'</p>'+
+    '<input type="text" id="cc-find" placeholder="Find an item\u2026" style="width:100%;padding:8px;border:1px solid var(--b);border-radius:6px;margin-bottom:10px;">'+
+    '<div style="max-height:55vh;overflow-y:auto;"><table><tbody id="cc-list">'+
+    items.map(p=>'<tr data-n="'+E((p.name+' '+(p.category||'')).toLowerCase())+'"><td>'+E(p.name)+(p.category?'<div class="hint" style="margin:0;">'+E(p.category)+'</div>':'')+'</td>'+
+      '<td style="width:110px;"><input type="number" min="0" step="any" inputmode="decimal" data-id="'+p.id+'" class="cc-n" style="width:100px;padding:6px;border:1px solid var(--b);border-radius:4px;"></td></tr>').join('')+
+    '</tbody></table></div>'+
+    (items.length?'':'<div class="es">No items with stock to count yet.</div>')+
+    '<div class="fg" style="margin-top:10px;"><label>Note (optional)</label><input type="text" id="cc-note" maxlength="200" placeholder="e.g. Friday close, counted by Akua and Kofi"></div>'+
+    '<button class="btn ba" onclick="saveCount()">Save count</button><div id="cc-msg" style="margin-top:10px;"></div></div>'+
+    (prof.role==='admin'?'<div id="cc-hist"></div>':'');
+  document.getElementById('cc-find').oninput=e=>{const q=e.target.value.trim().toLowerCase();document.querySelectorAll('#cc-list tr').forEach(tr=>tr.style.display=!q||tr.dataset.n.includes(q)?'':'none');};
+  if(prof.role==='admin')countsCardHtml(true).then(h=>{const x=document.getElementById('cc-hist');if(x)x.innerHTML=h;});
+}
+async function saveCount(){
+  const rows=[...document.querySelectorAll('.cc-n')].filter(i=>i.value!=='').map(i=>({id:i.dataset.id,counted:Number(i.value)}));
+  if(!rows.length){alert('Type the count for at least one item.');return;}
+  if(!navigator.onLine){alert('Saving a count needs an internet connection.');return;}
+  if(!confirm('Save the count for '+rows.length+' item'+(rows.length===1?'':'s')+'? The stock will be set to what you counted.'))return;
+  L(true);
+  try{
+    const{data,error}=await sb.rpc('submit_stock_count',{p_items:rows,p_note:document.getElementById('cc-note').value});
+    if(error)throw error;
+    await loadInv(prof.org_id);renderCount();
+    const m=document.getElementById('cc-msg');
+    if(m)m.innerHTML='<div class="es" style="color:var(--t);">Count saved: '+data.items+' item'+(data.items===1?'':'s')+' counted'+
+      (data.short?', <b style="color:var(--d);">'+data.short+' short</b>':', nothing short')+(data.over?', '+data.over+' more than expected':'')+
+      (prof.role==='admin'&&data.value_short?' \u00b7 '+GHC+GH(data.value_short)+' missing at cost':'')+'.</div>';
+  }catch(e){alert('Could not save the count: '+(e.message||e));}
+  L(false);
+}
+// owners: the last week's counts at every branch, each with what was short
+async function countsCardHtml(full){
+  if(!prof||prof.role!=='admin')return '';
+  try{
+    const since=new Date(Date.now()-(full?30:7)*864e5).toISOString();
+    const{data:counts}=await sb.from('stock_counts').select('id,branch_id,counted_by_name,note,items_counted,items_short,items_over,value_short,created_at').eq('org_id',prof.org_id).gte('created_at',since).order('created_at',{ascending:false}).limit(full?60:20);
+    if(!counts||!counts.length)return full?'<div class="card" style="max-width:760px;"><h2>Past counts</h2><div class="es">No counts in the last 30 days.</div></div>':'';
+    const shortIds=counts.filter(c=>c.items_short>0).map(c=>c.id);
+    let lines=[];
+    if(shortIds.length){const{data}=await sb.from('stock_count_items').select('count_id,name_snapshot,expected,counted,unit_cost').in('count_id',shortIds);lines=(data||[]).filter(i=>Number(i.counted)<Number(i.expected));}
+    const by={};lines.forEach(l=>{(by[l.count_id]=by[l.count_id]||[]).push(l);});
+    const fmtN=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
+    const totalShort=counts.reduce((t,c)=>t+Number(c.value_short||0),0);
+    const perBranch={};counts.forEach(c=>{perBranch[c.branch_id]=(perBranch[c.branch_id]||0)+Number(c.value_short||0);});
+    return '<div class="card" style="margin-bottom:16px;'+(full?'max-width:760px;':'')+'"><h2>Closing counts \u2014 last '+(full?30:7)+' days</h2>'+
+      (multiBranch()?'<p class="hint" style="margin-top:-4px;">'+branches.map(b=>E(b.name)+': '+GHC+GH(perBranch[b.id]||0)+' short').join(' \u00b7 ')+' \u00b7 <b>All branches: '+GHC+GH(totalShort)+'</b></p>':'')+
+      '<table><thead><tr><th>When</th>'+(multiBranch()?'<th>Branch</th>':'')+'<th>Counted by</th><th>Result</th><th style="text-align:right;">Missing (cost)</th></tr></thead><tbody>'+
+      counts.map(c=>'<tr><td style="white-space:nowrap;font-size:.75rem;">'+new Date(c.created_at).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'</td>'+
+        (multiBranch()?'<td>'+E(branchName(c.branch_id))+'</td>':'')+'<td>'+E(c.counted_by_name||'\u2014')+(c.note?'<div class="hint" style="margin:0;">'+E(c.note)+'</div>':'')+'</td>'+
+        '<td>'+c.items_counted+' counted'+(c.items_short?', <b style="color:var(--d);">'+c.items_short+' short</b>':'')+(c.items_over?', '+c.items_over+' over':'')+
+        ((by[c.id]||[]).length?'<div class="hint" style="margin:2px 0 0;">'+by[c.id].slice(0,6).map(l=>E(l.name_snapshot)+' '+fmtN(l.expected-l.counted)+' short').join(', ')+(by[c.id].length>6?'\u2026':'')+'</div>':'')+'</td>'+
+        '<td style="text-align:right;'+(Number(c.value_short)?'color:var(--d);font-weight:700;':'')+'">'+GHC+GH(c.value_short||0)+'</td></tr>').join('')+
+      '</tbody></table></div>';
+  }catch(e){return '';}
+}
+// Settings > Branches: where the owner's alerts go, and moving stock between branches
+let orgAlertPhone=null;
+function alertPhoneHtml(){
+  if(CCODE!=='GH')return '';
+  setTimeout(async()=>{try{const{data}=await sb.from('organizations').select('alert_phone').eq('id',prof.org_id).maybeSingle();const i=document.getElementById('al-phone');if(i&&data)i.value=data.alert_phone||'';}catch(e){}},0);
+  return '<h3 style="margin:16px 0 6px;font-size:.95rem;">Text alerts</h3><p class="hint">We text this number when an item runs low (5 or fewer) at any branch, and when a closing count finds items short.</p>'+
+    '<div style="display:flex;gap:8px;"><input type="tel" id="al-phone" placeholder="e.g. 024 123 4567" style="flex:1;padding:8px;border:1px solid var(--b);border-radius:6px;"><button class="btn bsm ba" onclick="saveAlertPhone()">Save</button></div>';
+}
+async function saveAlertPhone(){
+  const{error}=await sb.rpc('set_alert_phone',{p_phone:document.getElementById('al-phone').value});
+  alert(error?error.message:'Saved. Alerts will go to this number.');
+}
+let moveLines=[];
+function moveStockHtml(){
+  if(!multiBranch())return '';
+  setTimeout(renderMoveLines,0);
+  const opts=sel=>branches.map(b=>'<option value="'+b.id+'"'+(b.id===sel?' selected':'')+'>'+E(b.name)+'</option>').join('');
+  const other=(branches.find(b=>b.id!==curBranchId)||{}).id;
+  return '<h3 style="margin:16px 0 6px;font-size:.95rem;">Move stock between branches</h3>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">From <select id="mv-from">'+opts(curBranchId)+'</select> to <select id="mv-to">'+opts(other)+'</select></div>'+
+    '<div style="display:flex;gap:8px;margin-top:8px;"><input list="mv-items" id="mv-item" placeholder="Item" style="flex:1;padding:8px;border:1px solid var(--b);border-radius:6px;">'+
+    '<datalist id="mv-items">'+inv.filter(p=>!p.made_to_order).map(p=>'<option value="'+E(p.name)+'">').join('')+'</datalist>'+
+    '<input type="number" id="mv-qty" min="1" step="any" placeholder="Qty" style="width:80px;padding:8px;border:1px solid var(--b);border-radius:6px;"><button class="btn bsm" onclick="addMoveLine()">Add</button></div>'+
+    '<div id="mv-lines" style="margin-top:8px;"></div><button class="btn bsm ba" style="margin-top:6px;" onclick="doMove()">Move stock</button>';
+}
+function addMoveLine(){
+  const name=document.getElementById('mv-item').value.trim(),qty=Number(document.getElementById('mv-qty').value);
+  const p=inv.find(x=>x.name.toLowerCase()===name.toLowerCase()&&!x.made_to_order);
+  if(!p){alert('Choose an item from the list.');return;}
+  if(!(qty>0)){alert('Enter how many to move.');return;}
+  moveLines.push({id:p.id,name:p.name,qty});document.getElementById('mv-item').value='';document.getElementById('mv-qty').value='';renderMoveLines();
+}
+function renderMoveLines(){
+  const el=document.getElementById('mv-lines');if(!el)return;
+  el.innerHTML=moveLines.length?moveLines.map((l,i)=>'<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--b);font-size:.82rem;"><span>'+E(l.name)+' \u00d7 '+l.qty+'</span><a href="#" onclick="moveLines.splice('+i+',1);renderMoveLines();return false;">remove</a></div>').join(''):'<div class="hint" style="margin:0;">No items added yet.</div>';
+}
+async function doMove(){
+  const from=document.getElementById('mv-from').value,to=document.getElementById('mv-to').value;
+  if(from===to){alert('Choose two different branches.');return;}
+  if(!moveLines.length){alert('Add the items to move first.');return;}
+  if(!confirm('Move '+moveLines.length+' item'+(moveLines.length===1?'':'s')+' from '+branchName(from)+' to '+branchName(to)+'?'))return;
+  L(true);
+  const{error}=await sb.rpc('transfer_stock',{p_from:from,p_to:to,p_items:moveLines.map(l=>({id:l.id,qty:l.qty})),p_note:null});
+  L(false);
+  if(error){alert('Could not move the stock: '+error.message);return;}
+  moveLines=[];await loadInv(prof.org_id);renderMoveLines();alert('Stock moved to '+branchName(to)+'.');
+}
+// the owner's Overview refreshes itself every minute while it is open
+setInterval(()=>{try{if(prof&&prof.role==='admin'&&navigator.onLine&&document.visibilityState==='visible'&&document.getElementById('ov').classList.contains('on'))loadInv(prof.org_id).then(()=>loadOverview(true));}catch(e){}},60000);
 
 async function loadInv(orgId){
   try{
